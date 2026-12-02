@@ -295,6 +295,9 @@ stage.addEventListener('gesturestart', e => {
 });
 stage.addEventListener('gesturechange', e => {
   e.preventDefault();
+  // iOS also reports touch pinches as gestures; those are already handled from the
+  // fingers' pointer events, so only trackpad pinches (no pointers down) zoom here
+  if (pointers.size > 0) return;
   const g = e as GestureEv;
   const r = stage.getBoundingClientRect();
   zoomAt(g.clientX - r.left, g.clientY - r.top, g.scale / gestureScale);
