@@ -1,0 +1,4 @@
+node_modules/
+build/
+dist/artifact.html
+.DS_Store

@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Dot Matrix Printer</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400&family=IBM+Plex+Serif&family=Courier+Prime&display=swap">
+<style>
+/* VOICE work tool, a lab instrument for a machine people remember
+   IDEA the front of a 1980s printer: putty plastic housing, rubber keys, LEDs, paper on a desk
+   PICTURE the live paper itself, filling the stage, with the head printing over it
+   COLOUR putty housing, graphite ink, desk-grey stage, one LED green for "on"
+   TYPE IBM Plex Sans for the panel, Plex Mono only for the numeric readouts
+   LAYOUT laptop: key bar on top, stage left, settings column right; phone: bar, stage (58svh), settings below */
+:root{color-scheme:light dark;
+  --case:light-dark(#e9e4d8,#25241f);
+  --case2:light-dark(#dfd9ca,#2e2d27);
+  --key:light-dark(#f6f3ec,#3a3932);
+  --keyEdge:light-dark(#bdb5a3,#14130f);
+  --keyHi:light-dark(#fffdf8,#46453d);
+  --glint:light-dark(rgba(255,255,255,.7),rgba(255,255,255,.09));
+  --keyDark:light-dark(#2f2e29,#141310);
+  --keyDarkHi:light-dark(#4b4941,#2c2b26);
+  --keyDarkEdge:light-dark(#11100d,#000);
+  --keyDarkInk:#f3efe4;
+  --ledOff:light-dark(#b9b3a4,#4a4840);
+  --ink:light-dark(#1d1c19,#ece7dc);
+  --muted:light-dark(#625d53,#a8a293);
+  --rule:light-dark(#d0c8b6,#3b3a32);
+  --desk:light-dark(#7b776e,#191816);
+  --led:light-dark(#22a83c,#4bd865);
+  --warn:light-dark(#a3470f,#f29a5c);
+}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--case);color:var(--ink);font:14px/1.45 "IBM Plex Sans",system-ui,sans-serif;overflow:hidden}
+.app{height:100%;display:grid;grid-template-columns:minmax(0,1fr) 360px;grid-template-rows:auto minmax(0,1fr)}
+.bar{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;padding:10px max(16px,env(safe-area-inset-right,0px)) 10px max(16px,env(safe-area-inset-left,0px));padding-top:max(10px,env(safe-area-inset-top,0px));border-bottom:1px solid var(--rule);background:var(--case)}
+.brand{display:flex;align-items:baseline;gap:10px;margin-right:auto}
+.brand h1{font-size:20px;line-height:1.05;letter-spacing:-.02em;font-weight:600;margin:0;white-space:nowrap}
+.brand span{color:var(--muted);font-size:13px;white-space:nowrap}
+.brand{align-items:center}
+/* printer picker: a quiet dropdown in the title bar */
+.brand select.printer-pick{width:auto;max-width:min(56vw,260px);font-size:13.5px;font-weight:500;padding:4px 28px 4px 9px;background-color:var(--case2);border-color:transparent;background-position:calc(100% - 15px) 55%,calc(100% - 10px) 55%}
+.brand select.printer-pick:hover{border-color:var(--rule)}
+.brand select.printer-pick:focus-visible{outline:2px solid var(--led);outline-offset:2px}
+/* keys: raised plastic with a lit top edge and a deep bottom lip; pressing pushes the face down */
+.k,.ib{color:var(--ink);background:linear-gradient(var(--keyHi),var(--key));border:1px solid var(--keyEdge);border-bottom-width:3px;box-shadow:inset 0 1px 0 var(--glint),0 1px 1px rgba(0,0,0,.08);cursor:pointer}
+.k{font:inherit;font-weight:500;border-radius:6px;padding:7px 12px;min-height:38px}
+.ib{display:grid;place-items:center;width:38px;height:38px;padding:0;border-radius:7px}
+.k:hover,.ib:hover{background:linear-gradient(color-mix(in srgb,var(--keyHi) 92%,var(--ink)),color-mix(in srgb,var(--key) 92%,var(--ink)))}
+.k:active,.ib:active{border-top-width:3px;border-bottom-width:1px;box-shadow:inset 0 2px 3px rgba(0,0,0,.18)}
+.k:disabled,.ib:disabled{opacity:.42;cursor:default;border-top-width:1px;border-bottom-width:3px;box-shadow:inset 0 1px 0 var(--glint)}
+/* the main key: same plastic, a little wider and bolder */
+.ib.play{width:48px;position:relative}
+/* status lamp on the play key: green while printing, amber blinking when paused, off when done */
+.ib.play::after{content:"";position:absolute;top:4px;right:4px;width:6px;height:6px;border-radius:50%;background:var(--ledOff);box-shadow:inset 0 1px 1px rgba(0,0,0,.35)}
+.ib.play[data-s=printing]::after{background:var(--led);box-shadow:0 0 6px var(--led),0 0 2px var(--led)}
+.ib.play[data-s=paused]::after{background:var(--warn);box-shadow:0 0 6px var(--warn);animation:lampblink 1.2s steps(1) infinite}
+@keyframes lampblink{50%{background:var(--ledOff);box-shadow:inset 0 1px 1px rgba(0,0,0,.35)}}
+@media (prefers-reduced-motion:reduce){.ib.play[data-s=paused]::after{animation:none}}
+.k.primary{font-weight:600}
+/* latching keys: a selected key stays pushed in and its lamp is lit */
+.lamp{display:inline-flex;align-items:center;gap:7px}
+.lamp::before{content:"";width:7px;height:7px;border-radius:50%;flex:none;background:var(--ledOff);box-shadow:inset 0 1px 1px rgba(0,0,0,.35)}
+/* the outline never moves: the face sinks inside it (thick top edge, thin bottom lip) */
+.lamp.zoomed,.lamp[aria-pressed=true],.lamp[aria-selected=true]{border-top-width:3px;border-bottom-width:1px;background:linear-gradient(var(--key),var(--keyHi));box-shadow:inset 0 2px 3px rgba(0,0,0,.16)}
+.lamp.zoomed::before,.lamp[aria-pressed=true]::before,.lamp[aria-selected=true]::before{background:var(--led);box-shadow:0 0 6px var(--led),inset 0 -1px 1px rgba(0,0,0,.2)}
+/* checkboxes are small latching keys with a lamp */
+/* switches: rocker switches set in a bezel, O on the left and I on the right. The pressed
+   half sits low and in shadow; the raised half catches the light. When on, the I half glows. */
+.sw{position:relative;display:inline-block;flex:none;width:46px;height:26px}
+.sw input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer;z-index:1}
+.sw-ui{position:absolute;inset:0;display:flex;gap:1px;padding:3px;border-radius:6px;background:linear-gradient(var(--keyDarkHi),var(--keyDark));box-shadow:inset 0 1px 3px rgba(0,0,0,.55),0 1px 0 var(--glint)}
+.sw-ui span{flex:1;display:grid;place-items:center;font:700 10px/1 "IBM Plex Sans",system-ui,sans-serif;letter-spacing:0;color:color-mix(in srgb,var(--ink) 55%,transparent);transition:background .1s,color .1s,box-shadow .1s}
+.sw-ui .r-o{border-radius:3px 1px 1px 3px}
+.sw-ui .r-i{border-radius:1px 3px 3px 1px}
+/* off: O pressed, I raised */
+.sw-ui .r-o{color:color-mix(in srgb,var(--ink) 75%,transparent);background:linear-gradient(90deg,color-mix(in srgb,var(--key) 48%,#000),color-mix(in srgb,var(--key) 72%,#000));box-shadow:inset 1px 2px 3px rgba(0,0,0,.45)}
+.sw-ui .r-i{background:linear-gradient(90deg,color-mix(in srgb,var(--key) 88%,#000),var(--keyHi));box-shadow:inset -1px 1px 0 var(--glint),2px 0 2px rgba(0,0,0,.25)}
+/* on: I pressed and lit, O raised */
+.sw input:checked+.sw-ui .r-o{background:linear-gradient(90deg,var(--keyHi),color-mix(in srgb,var(--key) 88%,#000));box-shadow:inset 1px 1px 0 var(--glint),-2px 0 2px rgba(0,0,0,.25)}
+.sw input:checked+.sw-ui .r-i{color:#eafbe9;background:linear-gradient(90deg,color-mix(in srgb,var(--led) 55%,#0b2a10),color-mix(in srgb,var(--led) 85%,#fff 5%));box-shadow:inset -1px 1px 2px rgba(0,0,0,.3),0 0 8px color-mix(in srgb,var(--led) 60%,transparent);text-shadow:0 0 4px rgba(255,255,255,.7)}
+.sw input:hover+.sw-ui{filter:brightness(1.04)}
+.sw input:focus-visible+.sw-ui{outline:2px solid var(--led);outline-offset:3px}
+@media (prefers-reduced-motion:reduce){.sw-ui span{transition:none}}
+.k:focus-visible,.chip:focus-visible,select:focus-visible,textarea:focus-visible,.ib:focus-visible{outline:2px solid var(--led);outline-offset:2px}
+/* sliders: a recessed slot with a fader cap that has a grip line and the same lip as the keys */
+input[type=range]{-webkit-appearance:none;appearance:none;background:transparent;height:28px;width:100%;margin:0;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:color-mix(in srgb,var(--rule) 80%,var(--ink) 20%);box-shadow:inset 0 1px 2px rgba(0,0,0,.3),0 1px 0 var(--glint)}
+input[type=range]::-moz-range-track{height:6px;border-radius:3px;background:color-mix(in srgb,var(--rule) 80%,var(--ink) 20%);box-shadow:inset 0 1px 2px rgba(0,0,0,.3),0 1px 0 var(--glint)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;box-sizing:border-box;width:14px;height:24px;margin-top:-9px;border-radius:4px;border:1px solid var(--keyEdge);border-bottom-width:3px;background:linear-gradient(90deg,transparent 5px,color-mix(in srgb,var(--keyEdge) 85%,var(--ink)) 5px 7px,transparent 7px),linear-gradient(var(--keyHi),var(--key));box-shadow:inset 0 1px 0 var(--glint),0 1px 2px rgba(0,0,0,.22)}
+input[type=range]::-moz-range-thumb{box-sizing:border-box;width:14px;height:24px;border-radius:4px;border:1px solid var(--keyEdge);border-bottom-width:3px;background:linear-gradient(90deg,transparent 5px,color-mix(in srgb,var(--keyEdge) 85%,var(--ink)) 5px 7px,transparent 7px),linear-gradient(var(--keyHi),var(--key));box-shadow:inset 0 1px 0 var(--glint),0 1px 2px rgba(0,0,0,.22)}
+input[type=range]:hover::-webkit-slider-thumb{background:linear-gradient(90deg,transparent 5px,color-mix(in srgb,var(--keyEdge) 85%,var(--ink)) 5px 7px,transparent 7px),linear-gradient(color-mix(in srgb,var(--keyHi) 92%,var(--ink)),color-mix(in srgb,var(--key) 92%,var(--ink)))}
+input[type=range]:active::-webkit-slider-thumb{border-top-width:2px;border-bottom-width:2px;box-shadow:inset 0 1px 2px rgba(0,0,0,.15),0 1px 1px rgba(0,0,0,.2)}
+input[type=range]:active::-moz-range-thumb{border-top-width:2px;border-bottom-width:2px}
+input[type=range]:focus-visible{outline:none}
+input[type=range]:focus-visible::-webkit-slider-thumb{outline:2px solid var(--led);outline-offset:2px}
+input[type=range]:focus-visible::-moz-range-thumb{outline:2px solid var(--led);outline-offset:2px}
+.stage{position:relative;background:var(--desk);overflow:hidden;touch-action:none;cursor:grab}
+.stage:active{cursor:grabbing}
+.stage.drop{box-shadow:inset 0 0 0 3px var(--led)}
+.chips .note{align-self:center;margin:0}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.glerr{position:absolute;inset:auto 16px 60px 16px;background:var(--case);color:var(--warn);padding:12px 14px;border-radius:8px}
+.viewkeys{z-index:3;position:absolute;top:12px;right:12px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.viewkeys .k{min-height:34px;padding:5px 10px;font-size:13px}
+.viewkeys .snd svg{width:17px;height:17px;fill:currentColor;display:block}
+.stage canvas[hidden]{display:none}
+
+.tp{z-index:3;position:absolute;left:12px;right:12px;bottom:max(12px,env(safe-area-inset-bottom,0px));display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:8px 12px;background:color-mix(in srgb,var(--case) 92%,transparent);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1px solid var(--rule);border-radius:10px;box-shadow:0 4px 18px rgba(0,0,0,.18)}
+.tp-btns{display:flex;gap:4px}
+.ib:focus-visible,.zoom:focus-visible{outline:2px solid var(--led);outline-offset:2px}
+.ib svg{width:18px;height:18px;fill:currentColor}
+.tp-prog{flex:1 1 140px;display:grid;grid-template-columns:minmax(0,1fr) auto;row-gap:4px;column-gap:10px;font-size:12.5px;color:var(--muted)}
+.tp-state{display:flex;align-items:center;gap:7px;color:var(--ink);font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tp-state i{width:9px;height:9px;border-radius:50%;flex:none;background:var(--muted);opacity:.5}
+.tp-state[data-s=printing] i{background:var(--led);opacity:1;box-shadow:0 0 7px var(--led)}
+.tp-state[data-s=paused] i{background:var(--warn);opacity:1}
+.tp-state[data-s=done] i{background:var(--ink);opacity:1}
+.tp-state span{color:var(--muted);font-weight:400}
+.tp-num{font:500 12.5px "IBM Plex Mono",ui-monospace,monospace;color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
+.tp-track{grid-column:1/-1;height:6px;border-radius:3px;background:var(--rule);overflow:hidden}
+.tp-fill{height:100%;width:0;background:var(--ink);border-radius:3px}
+.tp-state[data-s=printing]~.tp-track .tp-fill{background:var(--led)}
+.tp-stats{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tp-stats b{font:500 12.5px "IBM Plex Mono",ui-monospace,monospace;color:var(--ink);font-variant-numeric:tabular-nums}
+.tp-stats .warn b{color:var(--warn)}
+.tp-speed{display:flex;align-items:center;gap:8px;margin-left:10px;font-size:12.5px;color:var(--muted)}
+.tp-speed input{width:96px}
+.tp-speed output{font:500 12.5px "IBM Plex Mono",ui-monospace,monospace;color:var(--ink);min-width:3.1em;text-align:center;font-variant-numeric:tabular-nums}
+.zoom{font:500 13px "IBM Plex Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums;min-width:4.4em}
+/* narrow: keys and a compact speed slider share the top row, progress spans the row below */
+@media (max-width:640px){.tp{left:8px;right:8px;gap:10px;flex-wrap:wrap}.tp-btns{flex:none}.tp-speed{margin-left:auto;gap:8px}.tp-speed input{width:80px}.tp-speed label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}.tp-prog{order:3;flex:1 1 100%}}
+.cam{position:fixed;inset:0;z-index:20;display:grid;place-items:center;background:rgba(10,10,8,.55);padding:16px}
+.cam[hidden]{display:none}
+.cam-box{background:var(--case);color:var(--ink);border-radius:10px;padding:16px;width:min(640px,100%);box-shadow:0 10px 40px rgba(0,0,0,.35)}
+.cam-box h2{font-size:18px;margin:0 0 10px;font-weight:600}
+.cam-view{position:relative;aspect-ratio:4/3;background:#111;border-radius:6px;overflow:hidden;display:grid;place-items:center}
+.cam-view video{width:100%;height:100%;object-fit:cover;display:block}
+.cam-view video[hidden]{display:none}
+.cam-view video.mirror{transform:scaleX(-1)}
+.cam-view p{color:#e9e4d8;margin:0;padding:20px;text-align:center;max-width:44ch}
+.cam-view p:empty{display:none}
+.cam-row{display:flex;align-items:center;gap:8px;margin-top:12px;flex-wrap:wrap}
+.cam-mirror{display:flex;align-items:center;gap:8px;margin-right:auto;font-size:14px}
+.side{display:flex;flex-direction:column;min-height:0;overflow:hidden;border-left:1px solid var(--rule);background:var(--case)}
+.panel{flex:1;min-height:0;overflow-y:auto;padding:6px 16px max(24px,env(safe-area-inset-bottom,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.sheetbar{display:none}
+.sec{border-bottom:1px solid var(--rule)}
+.sec summary{list-style:none;cursor:pointer;display:flex;align-items:baseline;gap:8px;padding:13px 0 11px}
+.sec summary::-webkit-details-marker{display:none}
+.sec summary::before{content:"";width:7px;height:7px;border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);transform:rotate(-45deg);margin-right:3px;flex:none;position:relative;top:-1px}
+.sec[open] summary::before{transform:rotate(45deg)}
+.sec-t{font-weight:600;font-size:15px}
+.sec-s{color:var(--muted);font-size:13px}
+.sec-b{padding:0 0 14px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:10px;padding:3px 0}
+.row input[type=range]{grid-column:1/-1}
+.lbl{font-size:13.5px}
+.val{font:12.5px "IBM Plex Mono",ui-monospace,monospace;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap;cursor:text}
+.val-ed{width:7.5em;font:13px "IBM Plex Mono",monospace;padding:2px 4px;border:1px solid var(--rule);border-radius:4px;background:var(--key);color:var(--ink)}
+.hint{grid-column:1/-1;font-size:12.5px;color:var(--muted);margin-top:-2px}
+.row-sel{grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);padding:5px 0}
+select{-webkit-appearance:none;appearance:none;font:inherit;font-size:14px;color:var(--ink);background-color:var(--key);border:1px solid var(--rule);border-radius:6px;padding:6px 32px 6px 9px;width:100%;cursor:pointer;text-overflow:ellipsis;white-space:nowrap;overflow:hidden;background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);background-position:calc(100% - 17px) 55%,calc(100% - 12px) 55%;background-size:5px 5px,5px 5px;background-repeat:no-repeat}
+select:hover{border-color:var(--muted)}
+.row-tog{grid-template-columns:auto 1fr;column-gap:10px;padding:6px 0}
+.row-tog .lbl{cursor:pointer}
+textarea.doc{width:100%;font:13px/1.4 "IBM Plex Mono",ui-monospace,monospace;color:var(--ink);background:var(--key);border:1px solid var(--rule);border-radius:6px;padding:8px;resize:vertical}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 6px}
+.chip{font:inherit;font-size:13px;color:var(--ink);background:var(--case2);border:1px solid var(--rule);border-radius:999px;padding:5px 11px;cursor:pointer}
+.chip:hover{border-color:var(--muted)}
+.chip.reset{margin:16px 0 4px}
+.sub{margin-top:6px;border-top:1px dashed var(--rule)}
+.sub>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:7px;padding:9px 0 6px;font-size:13.5px;font-weight:500;color:var(--muted)}
+.sub>summary::-webkit-details-marker{display:none}
+.sub>summary::before{content:"";width:6px;height:6px;border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);transform:rotate(-45deg);flex:none}
+.sub[open]>summary::before{transform:rotate(45deg)}
+.sub>summary:hover{color:var(--ink)}
+.foot{margin-top:4px}
+.foot .chip.reset{margin-top:12px}
+.note{font-size:12.5px;color:var(--muted);margin:6px 0}
+.note:empty{display:none}
+.note.warn{color:var(--warn)}
+.ribbon-map{width:100%;height:auto;aspect-ratio:560/72;border-radius:4px;display:block;margin-top:2px;background:#222}
+/* phones and narrow windows: settings become a bottom sheet with scrolling tabs, so the paper stays in view */
+@media (max-width:860px){
+  .app{position:relative;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+  /* the sheet is one drawer over the bottom of the paper: tab bar and content slide together,
+     and the playback bar rides on top of it with the same timing */
+  .side{position:absolute;left:0;right:0;bottom:0;z-index:5;display:flex;flex-direction:column;border-left:0;border-top:1px solid var(--rule);max-height:46svh;box-shadow:0 -4px 14px rgba(0,0,0,.08);transform:translateY(0);transition:transform .3s cubic-bezier(.3,.7,.2,1);will-change:transform}
+  .side.collapsed{transform:translateY(calc(100% - var(--bar-h,45px)))}
+  .tp{bottom:calc(var(--sheet-vis,0px) + 10px);transition:bottom .3s cubic-bezier(.3,.7,.2,1)}
+  .brand{width:100%}
+  .sheetbar{display:flex;align-items:stretch;gap:4px;padding:0 6px 0 max(6px,env(safe-area-inset-left,0px));border-bottom:1px solid var(--rule);flex:none}
+  .tabs{flex:1;display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;padding:0 24px 0 0;-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent)}
+  .tabs::-webkit-scrollbar{display:none}
+  /* plain tabs: text with an underline for the selected one */
+  .tab{flex:none;min-height:44px;padding:0 10px;background:none;border:0;border-bottom:2px solid transparent;border-radius:0;font:500 13.5px "IBM Plex Sans",system-ui,sans-serif;color:var(--muted);white-space:nowrap;cursor:pointer}
+  .tab:hover{color:var(--ink)}
+  .tab[aria-selected=true]{color:var(--ink);border-bottom-color:var(--ink)}
+  .tab:focus-visible,.sheet-toggle:focus-visible{outline:2px solid var(--led);outline-offset:-2px}
+  .sheet-toggle{flex:none;align-self:center;width:40px;height:40px;padding:0;display:grid;place-items:center;background:none;border:0;border-radius:8px;color:var(--muted);cursor:pointer}
+  .sheet-toggle:hover{color:var(--ink);background:var(--case2)}
+  .sheet-toggle svg{width:16px;height:16px;transition:transform .3s cubic-bezier(.3,.7,.2,1)}
+  .side.collapsed .sheet-toggle svg{transform:rotate(180deg)}
+  .panel{padding-top:4px}
+  .panel details.sec{display:none;border-bottom:0}
+  .panel details.sec.tab-active{display:block}
+  .panel details.sec>summary{display:none}
+  .panel .sec-b{padding-top:8px}
+}
+@media (max-width:860px) and (prefers-reduced-motion:reduce){.side,.tp,.sheet-toggle svg{transition:none}}
+/* narrow title bar: the title stays whole, the printer picker takes what's left and truncates */
+@media (max-width:860px){
+  .brand{flex-wrap:nowrap;gap:10px;min-width:0}
+  .brand h1{flex:none}
+  .brand select.printer-pick{flex:0 1 auto;min-width:0;max-width:none}
+}
+@media (max-width:480px){
+  .brand h1{font-size:17px}
+  .brand select.printer-pick{font-size:13px;padding-left:8px}
+}
+@media (max-width:360px){
+  .tp{padding:8px 9px;gap:8px}
+  .tp-btns{gap:3px}
+  .ib.play{width:42px}
+  .tp-speed{gap:6px}
+  .tp-speed input{width:56px}
+  .tp-speed output{min-width:2.8em}
+}
+@media (max-width:480px){
+  .k{padding:7px 10px}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="bar">
+    <div class="brand"><h1>Dot matrix printer</h1><select class="printer-pick" id="printerPick" aria-label="Printer"></select></div>
+  </header>
+  <main class="stage" id="stage" aria-label="Paper. Scroll or pinch to zoom, drag to pan.">
+    <canvas id="gl"></canvas>
+    <canvas id="src" hidden></canvas>
+    <div class="viewkeys">
+      <button class="k zoom lamp" id="zoomBtn" type="button" title="Zoom level" aria-label="Zoom level"><span id="stZoom">1×</span></button>
+      <button class="k lamp" id="origBtn" type="button" aria-pressed="false" title="Show the source canvas the driver samples (hold O to peek)">Original</button>
+      <button class="k lamp snd" id="tpSound" type="button" aria-pressed="false" title="Sound off: press to hear the printer" aria-label="Sound"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 7.5h3l4-3.5v12l-4-3.5H3z"/><path d="M13.2 7.2l4.6 5.6M17.8 7.2l-4.6 5.6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" fill="none"/></svg></button>
+    </div>
+    <div class="glerr" id="glerr" hidden></div>
+    <div class="tp" id="tp" role="group" aria-label="Playback">
+      <div class="tp-btns">
+        <button class="ib" id="tpAgain" type="button" title="Print again from the top" aria-label="Print again"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3.5a6.5 6.5 0 1 1-6.1 4.3l1.9.7A4.5 4.5 0 1 0 10 5.5v2.2L6.4 4.5 10 1.3z"/></svg></button>
+        <button class="ib play" id="tpPlay" type="button" title="Pause (Space)" aria-label="Pause"></button>
+        <button class="ib" id="tpStep" type="button" title="Step to the next pin strike" aria-label="Step"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 4.5v11l8-5.5z"/><rect x="13.5" y="4.5" width="2.2" height="11" rx=".6"/></svg></button>
+        <button class="ib" id="tpFinish" type="button" title="Finish the page as fast as possible" aria-label="Finish"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 4.5v11l7-5.5z"/><path d="M9.5 4.5v11l7-5.5z"/><rect x="16" y="4.5" width="2" height="11" rx=".6"/></svg></button>
+      </div>
+      <div class="tp-prog">
+        <div class="tp-state" id="tpState" data-s="idle"><span id="tpPass">Pass 0</span></div>
+        <div class="tp-num" id="tpTime">0.000 s</div>
+        <div class="tp-track"><div class="tp-fill" id="tpFill"></div></div>
+        <div class="tp-stats"><b id="tpDots">0</b> dots<span id="tpDropWrap" class="warn" hidden> · <b id="tpDrop">0</b> dropped</span></div>
+        <div class="tp-num" id="tpPct">0%</div>
+      </div>
+      <div class="tp-speed">
+        <label for="speed" title="How fast you watch the simulation; the print itself is the same at any playback speed">Playback</label>
+        <input id="speed" type="range" min="0" max="9" step="1">
+        <output id="speedOut">1×</output>
+      </div>
+        
+    </div>
+  </main>
+  <aside class="side" id="side" aria-label="Settings">
+    <div class="sheetbar">
+      <div class="tabs" id="tabs" role="tablist" aria-label="Settings sections"></div>
+      <button class="sheet-toggle" id="sheetToggle" type="button" aria-expanded="true" aria-controls="panel" title="Hide settings"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 8l5 5 5-5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    </div>
+    <div class="panel" id="panel"></div>
+  </aside>
+  <div class="cam" id="cam" hidden>
+    <div class="cam-box" role="dialog" aria-modal="true" aria-labelledby="camTitle">
+      <h2 id="camTitle">Take a photo</h2>
+      <div class="cam-view"><video id="camVideo" autoplay playsinline muted hidden></video><p id="camMsg"></p></div>
+      <div class="cam-row">
+        <label class="cam-mirror"><span class="sw"><input type="checkbox" id="camMirror" checked><span class="sw-ui" aria-hidden="true"><span class="r-o">O</span><span class="r-i">I</span></span></span> Mirror</label>
+        <button class="k" id="camClose" type="button">Cancel</button>
+        <button class="k primary" id="camShot" type="button" disabled>Use this photo</button>
+      </div>
+    </div>
+  </div>
+</div>
+<script type="module" src="./src/main.ts"></script>
+</body>
+</html>

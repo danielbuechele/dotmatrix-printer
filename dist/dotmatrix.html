@@ -1,0 +1,4245 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Dot Matrix Printer</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400&family=IBM+Plex+Serif&family=Courier+Prime&display=swap">
+<style>
+/* VOICE work tool, a lab instrument for a machine people remember
+   IDEA the front of a 1980s printer: putty plastic housing, rubber keys, LEDs, paper on a desk
+   PICTURE the live paper itself, filling the stage, with the head printing over it
+   COLOUR putty housing, graphite ink, desk-grey stage, one LED green for "on"
+   TYPE IBM Plex Sans for the panel, Plex Mono only for the numeric readouts
+   LAYOUT laptop: key bar on top, stage left, settings column right; phone: bar, stage (58svh), settings below */
+:root{color-scheme:light dark;
+  --case:light-dark(#e9e4d8,#25241f);
+  --case2:light-dark(#dfd9ca,#2e2d27);
+  --key:light-dark(#f6f3ec,#3a3932);
+  --keyEdge:light-dark(#bdb5a3,#14130f);
+  --keyHi:light-dark(#fffdf8,#46453d);
+  --glint:light-dark(rgba(255,255,255,.7),rgba(255,255,255,.09));
+  --keyDark:light-dark(#2f2e29,#141310);
+  --keyDarkHi:light-dark(#4b4941,#2c2b26);
+  --keyDarkEdge:light-dark(#11100d,#000);
+  --keyDarkInk:#f3efe4;
+  --ledOff:light-dark(#b9b3a4,#4a4840);
+  --ink:light-dark(#1d1c19,#ece7dc);
+  --muted:light-dark(#625d53,#a8a293);
+  --rule:light-dark(#d0c8b6,#3b3a32);
+  --desk:light-dark(#7b776e,#191816);
+  --led:light-dark(#22a83c,#4bd865);
+  --warn:light-dark(#a3470f,#f29a5c);
+}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--case);color:var(--ink);font:14px/1.45 "IBM Plex Sans",system-ui,sans-serif;overflow:hidden}
+.app{height:100%;display:grid;grid-template-columns:minmax(0,1fr) 360px;grid-template-rows:auto minmax(0,1fr)}
+.bar{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;padding:10px max(16px,env(safe-area-inset-right,0px)) 10px max(16px,env(safe-area-inset-left,0px));padding-top:max(10px,env(safe-area-inset-top,0px));border-bottom:1px solid var(--rule);background:var(--case)}
+.brand{display:flex;align-items:baseline;gap:10px;margin-right:auto}
+.brand h1{font-size:20px;line-height:1.05;letter-spacing:-.02em;font-weight:600;margin:0;white-space:nowrap}
+.brand span{color:var(--muted);font-size:13px;white-space:nowrap}
+.brand{align-items:center}
+/* printer picker: a quiet dropdown in the title bar */
+.brand select.printer-pick{width:auto;max-width:min(56vw,260px);font-size:13.5px;font-weight:500;padding:4px 28px 4px 9px;background-color:var(--case2);border-color:transparent;background-position:calc(100% - 15px) 55%,calc(100% - 10px) 55%}
+.brand select.printer-pick:hover{border-color:var(--rule)}
+.brand select.printer-pick:focus-visible{outline:2px solid var(--led);outline-offset:2px}
+/* keys: raised plastic with a lit top edge and a deep bottom lip; pressing pushes the face down */
+.k,.ib{color:var(--ink);background:linear-gradient(var(--keyHi),var(--key));border:1px solid var(--keyEdge);border-bottom-width:3px;box-shadow:inset 0 1px 0 var(--glint),0 1px 1px rgba(0,0,0,.08);cursor:pointer}
+.k{font:inherit;font-weight:500;border-radius:6px;padding:7px 12px;min-height:38px}
+.ib{display:grid;place-items:center;width:38px;height:38px;padding:0;border-radius:7px}
+.k:hover,.ib:hover{background:linear-gradient(color-mix(in srgb,var(--keyHi) 92%,var(--ink)),color-mix(in srgb,var(--key) 92%,var(--ink)))}
+.k:active,.ib:active{border-top-width:3px;border-bottom-width:1px;box-shadow:inset 0 2px 3px rgba(0,0,0,.18)}
+.k:disabled,.ib:disabled{opacity:.42;cursor:default;border-top-width:1px;border-bottom-width:3px;box-shadow:inset 0 1px 0 var(--glint)}
+/* the main key: same plastic, a little wider and bolder */
+.ib.play{width:48px;position:relative}
+/* status lamp on the play key: green while printing, amber blinking when paused, off when done */
+.ib.play::after{content:"";position:absolute;top:4px;right:4px;width:6px;height:6px;border-radius:50%;background:var(--ledOff);box-shadow:inset 0 1px 1px rgba(0,0,0,.35)}
+.ib.play[data-s=printing]::after{background:var(--led);box-shadow:0 0 6px var(--led),0 0 2px var(--led)}
+.ib.play[data-s=paused]::after{background:var(--warn);box-shadow:0 0 6px var(--warn);animation:lampblink 1.2s steps(1) infinite}
+@keyframes lampblink{50%{background:var(--ledOff);box-shadow:inset 0 1px 1px rgba(0,0,0,.35)}}
+@media (prefers-reduced-motion:reduce){.ib.play[data-s=paused]::after{animation:none}}
+.k.primary{font-weight:600}
+/* latching keys: a selected key stays pushed in and its lamp is lit */
+.lamp{display:inline-flex;align-items:center;gap:7px}
+.lamp::before{content:"";width:7px;height:7px;border-radius:50%;flex:none;background:var(--ledOff);box-shadow:inset 0 1px 1px rgba(0,0,0,.35)}
+/* the outline never moves: the face sinks inside it (thick top edge, thin bottom lip) */
+.lamp.zoomed,.lamp[aria-pressed=true],.lamp[aria-selected=true]{border-top-width:3px;border-bottom-width:1px;background:linear-gradient(var(--key),var(--keyHi));box-shadow:inset 0 2px 3px rgba(0,0,0,.16)}
+.lamp.zoomed::before,.lamp[aria-pressed=true]::before,.lamp[aria-selected=true]::before{background:var(--led);box-shadow:0 0 6px var(--led),inset 0 -1px 1px rgba(0,0,0,.2)}
+/* checkboxes are small latching keys with a lamp */
+/* switches: rocker switches set in a bezel, O on the left and I on the right. The pressed
+   half sits low and in shadow; the raised half catches the light. When on, the I half glows. */
+.sw{position:relative;display:inline-block;flex:none;width:46px;height:26px}
+.sw input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer;z-index:1}
+.sw-ui{position:absolute;inset:0;display:flex;gap:1px;padding:3px;border-radius:6px;background:linear-gradient(var(--keyDarkHi),var(--keyDark));box-shadow:inset 0 1px 3px rgba(0,0,0,.55),0 1px 0 var(--glint)}
+.sw-ui span{flex:1;display:grid;place-items:center;font:700 10px/1 "IBM Plex Sans",system-ui,sans-serif;letter-spacing:0;color:color-mix(in srgb,var(--ink) 55%,transparent);transition:background .1s,color .1s,box-shadow .1s}
+.sw-ui .r-o{border-radius:3px 1px 1px 3px}
+.sw-ui .r-i{border-radius:1px 3px 3px 1px}
+/* off: O pressed, I raised */
+.sw-ui .r-o{color:color-mix(in srgb,var(--ink) 75%,transparent);background:linear-gradient(90deg,color-mix(in srgb,var(--key) 48%,#000),color-mix(in srgb,var(--key) 72%,#000));box-shadow:inset 1px 2px 3px rgba(0,0,0,.45)}
+.sw-ui .r-i{background:linear-gradient(90deg,color-mix(in srgb,var(--key) 88%,#000),var(--keyHi));box-shadow:inset -1px 1px 0 var(--glint),2px 0 2px rgba(0,0,0,.25)}
+/* on: I pressed and lit, O raised */
+.sw input:checked+.sw-ui .r-o{background:linear-gradient(90deg,var(--keyHi),color-mix(in srgb,var(--key) 88%,#000));box-shadow:inset 1px 1px 0 var(--glint),-2px 0 2px rgba(0,0,0,.25)}
+.sw input:checked+.sw-ui .r-i{color:#eafbe9;background:linear-gradient(90deg,color-mix(in srgb,var(--led) 55%,#0b2a10),color-mix(in srgb,var(--led) 85%,#fff 5%));box-shadow:inset -1px 1px 2px rgba(0,0,0,.3),0 0 8px color-mix(in srgb,var(--led) 60%,transparent);text-shadow:0 0 4px rgba(255,255,255,.7)}
+.sw input:hover+.sw-ui{filter:brightness(1.04)}
+.sw input:focus-visible+.sw-ui{outline:2px solid var(--led);outline-offset:3px}
+@media (prefers-reduced-motion:reduce){.sw-ui span{transition:none}}
+.k:focus-visible,.chip:focus-visible,select:focus-visible,textarea:focus-visible,.ib:focus-visible{outline:2px solid var(--led);outline-offset:2px}
+/* sliders: a recessed slot with a fader cap that has a grip line and the same lip as the keys */
+input[type=range]{-webkit-appearance:none;appearance:none;background:transparent;height:28px;width:100%;margin:0;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:color-mix(in srgb,var(--rule) 80%,var(--ink) 20%);box-shadow:inset 0 1px 2px rgba(0,0,0,.3),0 1px 0 var(--glint)}
+input[type=range]::-moz-range-track{height:6px;border-radius:3px;background:color-mix(in srgb,var(--rule) 80%,var(--ink) 20%);box-shadow:inset 0 1px 2px rgba(0,0,0,.3),0 1px 0 var(--glint)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;box-sizing:border-box;width:14px;height:24px;margin-top:-9px;border-radius:4px;border:1px solid var(--keyEdge);border-bottom-width:3px;background:linear-gradient(90deg,transparent 5px,color-mix(in srgb,var(--keyEdge) 85%,var(--ink)) 5px 7px,transparent 7px),linear-gradient(var(--keyHi),var(--key));box-shadow:inset 0 1px 0 var(--glint),0 1px 2px rgba(0,0,0,.22)}
+input[type=range]::-moz-range-thumb{box-sizing:border-box;width:14px;height:24px;border-radius:4px;border:1px solid var(--keyEdge);border-bottom-width:3px;background:linear-gradient(90deg,transparent 5px,color-mix(in srgb,var(--keyEdge) 85%,var(--ink)) 5px 7px,transparent 7px),linear-gradient(var(--keyHi),var(--key));box-shadow:inset 0 1px 0 var(--glint),0 1px 2px rgba(0,0,0,.22)}
+input[type=range]:hover::-webkit-slider-thumb{background:linear-gradient(90deg,transparent 5px,color-mix(in srgb,var(--keyEdge) 85%,var(--ink)) 5px 7px,transparent 7px),linear-gradient(color-mix(in srgb,var(--keyHi) 92%,var(--ink)),color-mix(in srgb,var(--key) 92%,var(--ink)))}
+input[type=range]:active::-webkit-slider-thumb{border-top-width:2px;border-bottom-width:2px;box-shadow:inset 0 1px 2px rgba(0,0,0,.15),0 1px 1px rgba(0,0,0,.2)}
+input[type=range]:active::-moz-range-thumb{border-top-width:2px;border-bottom-width:2px}
+input[type=range]:focus-visible{outline:none}
+input[type=range]:focus-visible::-webkit-slider-thumb{outline:2px solid var(--led);outline-offset:2px}
+input[type=range]:focus-visible::-moz-range-thumb{outline:2px solid var(--led);outline-offset:2px}
+.stage{position:relative;background:var(--desk);overflow:hidden;touch-action:none;cursor:grab}
+.stage:active{cursor:grabbing}
+.stage.drop{box-shadow:inset 0 0 0 3px var(--led)}
+.chips .note{align-self:center;margin:0}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.glerr{position:absolute;inset:auto 16px 60px 16px;background:var(--case);color:var(--warn);padding:12px 14px;border-radius:8px}
+.viewkeys{z-index:3;position:absolute;top:12px;right:12px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.viewkeys .k{min-height:34px;padding:5px 10px;font-size:13px}
+.viewkeys .snd svg{width:17px;height:17px;fill:currentColor;display:block}
+.stage canvas[hidden]{display:none}
+
+.tp{z-index:3;position:absolute;left:12px;right:12px;bottom:max(12px,env(safe-area-inset-bottom,0px));display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:8px 12px;background:color-mix(in srgb,var(--case) 92%,transparent);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1px solid var(--rule);border-radius:10px;box-shadow:0 4px 18px rgba(0,0,0,.18)}
+.tp-btns{display:flex;gap:4px}
+.ib:focus-visible,.zoom:focus-visible{outline:2px solid var(--led);outline-offset:2px}
+.ib svg{width:18px;height:18px;fill:currentColor}
+.tp-prog{flex:1 1 140px;display:grid;grid-template-columns:minmax(0,1fr) auto;row-gap:4px;column-gap:10px;font-size:12.5px;color:var(--muted)}
+.tp-state{display:flex;align-items:center;gap:7px;color:var(--ink);font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tp-state i{width:9px;height:9px;border-radius:50%;flex:none;background:var(--muted);opacity:.5}
+.tp-state[data-s=printing] i{background:var(--led);opacity:1;box-shadow:0 0 7px var(--led)}
+.tp-state[data-s=paused] i{background:var(--warn);opacity:1}
+.tp-state[data-s=done] i{background:var(--ink);opacity:1}
+.tp-state span{color:var(--muted);font-weight:400}
+.tp-num{font:500 12.5px "IBM Plex Mono",ui-monospace,monospace;color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
+.tp-track{grid-column:1/-1;height:6px;border-radius:3px;background:var(--rule);overflow:hidden}
+.tp-fill{height:100%;width:0;background:var(--ink);border-radius:3px}
+.tp-state[data-s=printing]~.tp-track .tp-fill{background:var(--led)}
+.tp-stats{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tp-stats b{font:500 12.5px "IBM Plex Mono",ui-monospace,monospace;color:var(--ink);font-variant-numeric:tabular-nums}
+.tp-stats .warn b{color:var(--warn)}
+.tp-speed{display:flex;align-items:center;gap:8px;margin-left:10px;font-size:12.5px;color:var(--muted)}
+.tp-speed input{width:96px}
+.tp-speed output{font:500 12.5px "IBM Plex Mono",ui-monospace,monospace;color:var(--ink);min-width:3.1em;text-align:center;font-variant-numeric:tabular-nums}
+.zoom{font:500 13px "IBM Plex Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums;min-width:4.4em}
+/* narrow: keys and a compact speed slider share the top row, progress spans the row below */
+@media (max-width:640px){.tp{left:8px;right:8px;gap:10px;flex-wrap:wrap}.tp-btns{flex:none}.tp-speed{margin-left:auto;gap:8px}.tp-speed input{width:80px}.tp-speed label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}.tp-prog{order:3;flex:1 1 100%}}
+.cam{position:fixed;inset:0;z-index:20;display:grid;place-items:center;background:rgba(10,10,8,.55);padding:16px}
+.cam[hidden]{display:none}
+.cam-box{background:var(--case);color:var(--ink);border-radius:10px;padding:16px;width:min(640px,100%);box-shadow:0 10px 40px rgba(0,0,0,.35)}
+.cam-box h2{font-size:18px;margin:0 0 10px;font-weight:600}
+.cam-view{position:relative;aspect-ratio:4/3;background:#111;border-radius:6px;overflow:hidden;display:grid;place-items:center}
+.cam-view video{width:100%;height:100%;object-fit:cover;display:block}
+.cam-view video[hidden]{display:none}
+.cam-view video.mirror{transform:scaleX(-1)}
+.cam-view p{color:#e9e4d8;margin:0;padding:20px;text-align:center;max-width:44ch}
+.cam-view p:empty{display:none}
+.cam-row{display:flex;align-items:center;gap:8px;margin-top:12px;flex-wrap:wrap}
+.cam-mirror{display:flex;align-items:center;gap:8px;margin-right:auto;font-size:14px}
+.side{display:flex;flex-direction:column;min-height:0;overflow:hidden;border-left:1px solid var(--rule);background:var(--case)}
+.panel{flex:1;min-height:0;overflow-y:auto;padding:6px 16px max(24px,env(safe-area-inset-bottom,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.sheetbar{display:none}
+.sec{border-bottom:1px solid var(--rule)}
+.sec summary{list-style:none;cursor:pointer;display:flex;align-items:baseline;gap:8px;padding:13px 0 11px}
+.sec summary::-webkit-details-marker{display:none}
+.sec summary::before{content:"";width:7px;height:7px;border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);transform:rotate(-45deg);margin-right:3px;flex:none;position:relative;top:-1px}
+.sec[open] summary::before{transform:rotate(45deg)}
+.sec-t{font-weight:600;font-size:15px}
+.sec-s{color:var(--muted);font-size:13px}
+.sec-b{padding:0 0 14px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:10px;padding:3px 0}
+.row input[type=range]{grid-column:1/-1}
+.lbl{font-size:13.5px}
+.val{font:12.5px "IBM Plex Mono",ui-monospace,monospace;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap;cursor:text}
+.val-ed{width:7.5em;font:13px "IBM Plex Mono",monospace;padding:2px 4px;border:1px solid var(--rule);border-radius:4px;background:var(--key);color:var(--ink)}
+.hint{grid-column:1/-1;font-size:12.5px;color:var(--muted);margin-top:-2px}
+.row-sel{grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);padding:5px 0}
+select{-webkit-appearance:none;appearance:none;font:inherit;font-size:14px;color:var(--ink);background-color:var(--key);border:1px solid var(--rule);border-radius:6px;padding:6px 32px 6px 9px;width:100%;cursor:pointer;text-overflow:ellipsis;white-space:nowrap;overflow:hidden;background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);background-position:calc(100% - 17px) 55%,calc(100% - 12px) 55%;background-size:5px 5px,5px 5px;background-repeat:no-repeat}
+select:hover{border-color:var(--muted)}
+.row-tog{grid-template-columns:auto 1fr;column-gap:10px;padding:6px 0}
+.row-tog .lbl{cursor:pointer}
+textarea.doc{width:100%;font:13px/1.4 "IBM Plex Mono",ui-monospace,monospace;color:var(--ink);background:var(--key);border:1px solid var(--rule);border-radius:6px;padding:8px;resize:vertical}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 6px}
+.chip{font:inherit;font-size:13px;color:var(--ink);background:var(--case2);border:1px solid var(--rule);border-radius:999px;padding:5px 11px;cursor:pointer}
+.chip:hover{border-color:var(--muted)}
+.chip.reset{margin:16px 0 4px}
+.sub{margin-top:6px;border-top:1px dashed var(--rule)}
+.sub>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:7px;padding:9px 0 6px;font-size:13.5px;font-weight:500;color:var(--muted)}
+.sub>summary::-webkit-details-marker{display:none}
+.sub>summary::before{content:"";width:6px;height:6px;border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);transform:rotate(-45deg);flex:none}
+.sub[open]>summary::before{transform:rotate(45deg)}
+.sub>summary:hover{color:var(--ink)}
+.foot{margin-top:4px}
+.foot .chip.reset{margin-top:12px}
+.note{font-size:12.5px;color:var(--muted);margin:6px 0}
+.note:empty{display:none}
+.note.warn{color:var(--warn)}
+.ribbon-map{width:100%;height:auto;aspect-ratio:560/72;border-radius:4px;display:block;margin-top:2px;background:#222}
+/* phones and narrow windows: settings become a bottom sheet with scrolling tabs, so the paper stays in view */
+@media (max-width:860px){
+  .app{position:relative;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+  /* the sheet is one drawer over the bottom of the paper: tab bar and content slide together,
+     and the playback bar rides on top of it with the same timing */
+  .side{position:absolute;left:0;right:0;bottom:0;z-index:5;display:flex;flex-direction:column;border-left:0;border-top:1px solid var(--rule);max-height:46svh;box-shadow:0 -4px 14px rgba(0,0,0,.08);transform:translateY(0);transition:transform .3s cubic-bezier(.3,.7,.2,1);will-change:transform}
+  .side.collapsed{transform:translateY(calc(100% - var(--bar-h,45px)))}
+  .tp{bottom:calc(var(--sheet-vis,0px) + 10px);transition:bottom .3s cubic-bezier(.3,.7,.2,1)}
+  .brand{width:100%}
+  .sheetbar{display:flex;align-items:stretch;gap:4px;padding:0 6px 0 max(6px,env(safe-area-inset-left,0px));border-bottom:1px solid var(--rule);flex:none}
+  .tabs{flex:1;display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;padding:0 24px 0 0;-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent)}
+  .tabs::-webkit-scrollbar{display:none}
+  /* plain tabs: text with an underline for the selected one */
+  .tab{flex:none;min-height:44px;padding:0 10px;background:none;border:0;border-bottom:2px solid transparent;border-radius:0;font:500 13.5px "IBM Plex Sans",system-ui,sans-serif;color:var(--muted);white-space:nowrap;cursor:pointer}
+  .tab:hover{color:var(--ink)}
+  .tab[aria-selected=true]{color:var(--ink);border-bottom-color:var(--ink)}
+  .tab:focus-visible,.sheet-toggle:focus-visible{outline:2px solid var(--led);outline-offset:-2px}
+  .sheet-toggle{flex:none;align-self:center;width:40px;height:40px;padding:0;display:grid;place-items:center;background:none;border:0;border-radius:8px;color:var(--muted);cursor:pointer}
+  .sheet-toggle:hover{color:var(--ink);background:var(--case2)}
+  .sheet-toggle svg{width:16px;height:16px;transition:transform .3s cubic-bezier(.3,.7,.2,1)}
+  .side.collapsed .sheet-toggle svg{transform:rotate(180deg)}
+  .panel{padding-top:4px}
+  .panel details.sec{display:none;border-bottom:0}
+  .panel details.sec.tab-active{display:block}
+  .panel details.sec>summary{display:none}
+  .panel .sec-b{padding-top:8px}
+}
+@media (max-width:860px) and (prefers-reduced-motion:reduce){.side,.tp,.sheet-toggle svg{transition:none}}
+/* narrow title bar: the title stays whole, the printer picker takes what's left and truncates */
+@media (max-width:860px){
+  .brand{flex-wrap:nowrap;gap:10px;min-width:0}
+  .brand h1{flex:none}
+  .brand select.printer-pick{flex:0 1 auto;min-width:0;max-width:none}
+}
+@media (max-width:480px){
+  .brand h1{font-size:17px}
+  .brand select.printer-pick{font-size:13px;padding-left:8px}
+}
+@media (max-width:360px){
+  .tp{padding:8px 9px;gap:8px}
+  .tp-btns{gap:3px}
+  .ib.play{width:42px}
+  .tp-speed{gap:6px}
+  .tp-speed input{width:56px}
+  .tp-speed output{min-width:2.8em}
+}
+@media (max-width:480px){
+  .k{padding:7px 10px}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="bar">
+    <div class="brand"><h1>Dot matrix printer</h1><select class="printer-pick" id="printerPick" aria-label="Printer"></select></div>
+  </header>
+  <main class="stage" id="stage" aria-label="Paper. Scroll or pinch to zoom, drag to pan.">
+    <canvas id="gl"></canvas>
+    <canvas id="src" hidden></canvas>
+    <div class="viewkeys">
+      <button class="k zoom lamp" id="zoomBtn" type="button" title="Zoom level" aria-label="Zoom level"><span id="stZoom">1×</span></button>
+      <button class="k lamp" id="origBtn" type="button" aria-pressed="false" title="Show the source canvas the driver samples (hold O to peek)">Original</button>
+      <button class="k lamp snd" id="tpSound" type="button" aria-pressed="false" title="Sound off: press to hear the printer" aria-label="Sound"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 7.5h3l4-3.5v12l-4-3.5H3z"/><path d="M13.2 7.2l4.6 5.6M17.8 7.2l-4.6 5.6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" fill="none"/></svg></button>
+    </div>
+    <div class="glerr" id="glerr" hidden></div>
+    <div class="tp" id="tp" role="group" aria-label="Playback">
+      <div class="tp-btns">
+        <button class="ib" id="tpAgain" type="button" title="Print again from the top" aria-label="Print again"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3.5a6.5 6.5 0 1 1-6.1 4.3l1.9.7A4.5 4.5 0 1 0 10 5.5v2.2L6.4 4.5 10 1.3z"/></svg></button>
+        <button class="ib play" id="tpPlay" type="button" title="Pause (Space)" aria-label="Pause"></button>
+        <button class="ib" id="tpStep" type="button" title="Step to the next pin strike" aria-label="Step"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 4.5v11l8-5.5z"/><rect x="13.5" y="4.5" width="2.2" height="11" rx=".6"/></svg></button>
+        <button class="ib" id="tpFinish" type="button" title="Finish the page as fast as possible" aria-label="Finish"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 4.5v11l7-5.5z"/><path d="M9.5 4.5v11l7-5.5z"/><rect x="16" y="4.5" width="2" height="11" rx=".6"/></svg></button>
+      </div>
+      <div class="tp-prog">
+        <div class="tp-state" id="tpState" data-s="idle"><span id="tpPass">Pass 0</span></div>
+        <div class="tp-num" id="tpTime">0.000 s</div>
+        <div class="tp-track"><div class="tp-fill" id="tpFill"></div></div>
+        <div class="tp-stats"><b id="tpDots">0</b> dots<span id="tpDropWrap" class="warn" hidden> · <b id="tpDrop">0</b> dropped</span></div>
+        <div class="tp-num" id="tpPct">0%</div>
+      </div>
+      <div class="tp-speed">
+        <label for="speed" title="How fast you watch the simulation; the print itself is the same at any playback speed">Playback</label>
+        <input id="speed" type="range" min="0" max="9" step="1">
+        <output id="speedOut">1×</output>
+      </div>
+        
+    </div>
+  </main>
+  <aside class="side" id="side" aria-label="Settings">
+    <div class="sheetbar">
+      <div class="tabs" id="tabs" role="tablist" aria-label="Settings sections"></div>
+      <button class="sheet-toggle" id="sheetToggle" type="button" aria-expanded="true" aria-controls="panel" title="Hide settings"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 8l5 5 5-5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    </div>
+    <div class="panel" id="panel"></div>
+  </aside>
+  <div class="cam" id="cam" hidden>
+    <div class="cam-box" role="dialog" aria-modal="true" aria-labelledby="camTitle">
+      <h2 id="camTitle">Take a photo</h2>
+      <div class="cam-view"><video id="camVideo" autoplay playsinline muted hidden></video><p id="camMsg"></p></div>
+      <div class="cam-row">
+        <label class="cam-mirror"><span class="sw"><input type="checkbox" id="camMirror" checked><span class="sw-ui" aria-hidden="true"><span class="r-o">O</span><span class="r-i">I</span></span></span> Mirror</label>
+        <button class="k" id="camClose" type="button">Cancel</button>
+        <button class="k primary" id="camShot" type="button" disabled>Use this photo</button>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+(() => {
+"use strict";
+// ---- config.js
+const __m_config = (() => {
+// All tweakable parameters. Units are in the field names' comments:
+// page geometry in inches, small mechanical distances in mm, times in ms/µs.
+const HEADS = {
+    '9pin': { pins: 9, pinsUsed: 8, pitchIn: 1 / 72, feedUnitIn: 1 / 216, staggered: false, dpiChoices: [60, 120, 240] },
+    '24pin': { pins: 24, pinsUsed: 24, pitchIn: 1 / 180, feedUnitIn: 1 / 180, staggered: true, dpiChoices: [90, 180, 360] },
+};
+function paperGeometry(type) {
+    switch (type) {
+        case 'letter': return { widthIn: 8.5, sheetIn: 11, tractor: false, stripIn: 0, sheets: 1 };
+        case 'a4': return { widthIn: 8.27, sheetIn: 11.69, tractor: false, stripIn: 0, sheets: 1 };
+        case 'continuous': return { widthIn: 9.5, sheetIn: 11, tractor: true, stripIn: 0.5, sheets: 1 };
+    }
+}
+const SAMPLE_TEXT = `MEMORANDUM
+
+To:    Accounts Receivable
+From:  Data Processing, Room 214
+Date:  14 March 1987
+Re:    Month-end statements
+
+The statement run is scheduled for Friday night. Please have all invoices posted to the ledger by 4:00 PM so the batch can start on time. The printer will need a fresh ribbon and two boxes of 9.5 x 11 continuous forms.
+
+Customers with balances over 90 days will receive the yellow reminder insert. A full aging report will be on your desk Monday morning.
+
+  ACCOUNT   NAME                 BALANCE   DAYS
+  10-4471   Harlan Supply Co.   1,204.50     34
+  10-4502   Midwest Fastener    3,880.00     62
+  10-4519   Oakridge Mills        415.75     95
+  10-4533   Prairie Electric    2,067.10     12
+
+Thank you for your help.`;
+const IMAGE_CAPTION = `PLATE 4. Evening on the lake.
+
+Printed in graphics mode: the driver samples the picture on the head's own dot grid, corrects for dot gain and dithers it before sending pin columns to the printer.`;
+const CHARSET_TEXT = (() => {
+    let s = '';
+    for (let c = 32; c < 127; c++) {
+        s += String.fromCharCode(c);
+        if ((c - 31) % 32 === 0)
+            s += '\n';
+    }
+    return `CHARACTER SET\n\n${s}\n\nThe quick brown fox jumps over the lazy dog.\nTHE QUICK BROWN FOX JUMPS OVER THE LAZY DOG.\n0123456789 +-*/=<> ()[]{} @#$%&`;
+})();
+function defaultSettings(model = '9pin') {
+    const s = {
+        seed: 1987,
+        printer: { preset: model === '24pin' ? 'lq500' : 'imagewriter2', base: model === '24pin' ? 'lq500' : 'imagewriter2', model, hDpi: 120, bidirectional: true, adjacentRule: 'auto', threshold: 0.35 },
+        head: { pinDiameterMm: 0.34, staggerMm: 0, fwStaggerErrorMm: 0 },
+        carriage: {
+            speed: 10, slewSpeed: 20, accel: 400,
+            wobbleMm: 0.03, wobbleHz: 45, wobbleDamping: 0.12,
+            jitterMm: 0.01, jitterHz: 30, backlashMm: 0.04,
+        },
+        pins: {
+            flightMs: 0.3, fwFlightMs: 0.28, dwellMs: 0.1, recoveryMs: 0.55, recoveryMode: 'drop',
+            force: 1, energyJitter: 0.06, timingJitterUs: 4, yJitterMm: 0.008, wear: 0.15, brokenPin: 0,
+        },
+        feed: { scaleErrorPct: 0.3, stepNoiseMm: 0.004, slipChance: 0, slipMm: 0.1 },
+        ribbon: {
+            lengthIn: 360, ink: 0.9, transfer: 1, depletion: 0.05, reinkSec: 10, advance: 0.25,
+            weavePitchMm: 0.12, weaveAngle: 12, weaveContrast: 0.35, haloMm: 0.008,
+        },
+        paper: { type: 'continuous', inkDensity: 4, bleedMm: 0.04, bleed: 0, fiber: 0.4, absorbency: 0.35, roughness: 0.5, featherMm: 0.012, ink: 'black' },
+        doc: { text: IMAGE_CAPTION, font: 'Courier Prime', sizePt: 12, lineHeight: 1.2, marginIn: 0.75, pattern: 'none' },
+        sound: { volume: 0.7, pins: 1, motor: 0.6, feed: 0.6 },
+        image: {
+            source: 'landscape', brightness: 0, contrast: 1, gamma: 1, linearize: true,
+            dither: 'floyd', serpentine: true, lpi: 18, angle: 45, dotGain: true,
+        },
+    };
+    applyModel(s, model);
+    return s;
+}
+const PRINTERS = {
+    fx80: {
+        name: 'Epson FX-80 (9-pin)', short: 'Epson FX-80', model: '9pin', dpi: [60, 120, 240], hDpi: 120,
+        speed: 10, slewSpeed: 20, accel: 400, pinDiameterMm: 0.34, staggerMm: 0,
+        flightMs: 0.3, fwFlightMs: 0.28, recoveryMs: 0.55, wear: 0.15, ink: 0.9,
+        sound: { carriageSteps: 120, feedSteps: 216, click: 1 },
+        note: 'The classic 9-pin: 160 cps text, bit-image graphics up to 240 dpi.',
+    },
+    imagewriter2: {
+        name: 'Apple ImageWriter II (9-pin)', short: 'ImageWriter II', model: '9pin', dpi: [72, 80, 96, 107, 120, 136, 144, 160], hDpi: 144,
+        speed: 12, slewSpeed: 24, accel: 500, pinDiameterMm: 0.3, staggerMm: 0,
+        flightMs: 0.26, fwFlightMs: 0.25, recoveryMs: 0.42, wear: 0.1, ink: 0.85,
+        sound: { carriageSteps: 144, feedSteps: 216, click: 1.15 },
+        note: 'Apple’s 9-pin: up to 250 cps draft, graphics densities from 72 to 160 dpi.',
+    },
+    ml320: {
+        name: 'Okidata Microline 320 (9-pin)', short: 'Microline 320', model: '9pin', dpi: [72, 144, 288], hDpi: 144,
+        speed: 18, slewSpeed: 30, accel: 900, pinDiameterMm: 0.34, staggerMm: 0,
+        flightMs: 0.22, fwFlightMs: 0.21, recoveryMs: 0.35, wear: 0.12, ink: 0.9,
+        sound: { carriageSteps: 120, feedSteps: 216, click: 0.9 },
+        note: 'Fast office 9-pin: 0.34 mm wires, up to 435 cps draft, 288 dpi graphics.',
+    },
+    lq500: {
+        name: 'Epson LQ-500 (24-pin)', short: 'Epson LQ-500', model: '24pin', dpi: [90, 180, 360], hDpi: 180,
+        speed: 8, slewSpeed: 18, accel: 350, pinDiameterMm: 0.2, staggerMm: 1.0,
+        flightMs: 0.25, fwFlightMs: 0.24, recoveryMs: 0.45, wear: 0.1, ink: 0.9,
+        sound: { carriageSteps: 180, feedSteps: 180, click: 1.3 },
+        note: 'Entry 24-pin “letter quality” printer: graphics up to 360 × 180 dpi.',
+    },
+    kxp1124: {
+        name: 'Panasonic KX-P1124 (24-pin)', short: 'KX-P1124', model: '24pin', dpi: [90, 180, 360], hDpi: 180,
+        speed: 9, slewSpeed: 20, accel: 400, pinDiameterMm: 0.22, staggerMm: 1.2,
+        flightMs: 0.24, fwFlightMs: 0.23, recoveryMs: 0.42, wear: 0.12, ink: 0.9,
+        sound: { carriageSteps: 180, feedSteps: 180, click: 1.2 },
+        note: 'Popular 24-pin: 192 cps draft, 360 dpi.',
+    },
+};
+/** Load a printer preset: head, densities, mechanics, ribbon and sound character. */
+function applyPreset(s, id) {
+    const p = PRINTERS[id] ?? PRINTERS.imagewriter2;
+    s.printer.preset = id;
+    s.printer.base = id;
+    s.printer.model = p.model;
+    s.printer.hDpi = p.hDpi;
+    s.head.pinDiameterMm = p.pinDiameterMm;
+    s.head.staggerMm = p.staggerMm;
+    s.head.fwStaggerErrorMm = 0;
+    s.carriage.speed = p.speed;
+    s.carriage.slewSpeed = p.slewSpeed;
+    s.carriage.accel = p.accel;
+    s.pins.flightMs = p.flightMs;
+    s.pins.fwFlightMs = p.fwFlightMs;
+    s.pins.recoveryMs = p.recoveryMs;
+    s.pins.wear = p.wear;
+    s.pins.brokenPin = 0;
+    s.ribbon.ink = p.ink;
+}
+/** Kept for older callers: pick the default printer for a head type. */
+function applyModel(s, model) {
+    applyPreset(s, model === '24pin' ? 'lq500' : 'imagewriter2');
+}
+/** Do the settings still match what this preset would set? */
+function matchesPreset(s, id) {
+    const p = PRINTERS[id];
+    const eq = (a, b) => Math.abs(a - b) < 1e-6;
+    return s.printer.model === p.model && eq(s.printer.hDpi, p.hDpi)
+        && eq(s.head.pinDiameterMm, p.pinDiameterMm) && eq(s.head.staggerMm, p.staggerMm) && eq(s.head.fwStaggerErrorMm, 0)
+        && eq(s.carriage.speed, p.speed) && eq(s.carriage.slewSpeed, p.slewSpeed) && eq(s.carriage.accel, p.accel)
+        && eq(s.pins.flightMs, p.flightMs) && eq(s.pins.fwFlightMs, p.fwFlightMs) && eq(s.pins.recoveryMs, p.recoveryMs)
+        && eq(s.pins.wear, p.wear) && s.pins.brokenPin === 0 && eq(s.ribbon.ink, p.ink);
+}
+const MM = 1 / 25.4; // inches per mm
+
+return { HEADS, paperGeometry, SAMPLE_TEXT, IMAGE_CAPTION, CHARSET_TEXT, defaultSettings, PRINTERS, applyPreset, applyModel, matchesPreset, MM };
+})();
+// ---- sim/rng.js
+const __m_sim_rng = (() => {
+// Deterministic randomness. Every stochastic part of the simulation draws from
+// a seeded generator (or a hash of time), so a job + settings always produce
+// the same impacts regardless of playback speed or frame timing.
+class Rng {
+    s;
+    spare = null;
+    constructor(seed) {
+        this.s = (seed >>> 0) || 0x9e3779b9;
+    }
+    /** mulberry32, uniform in [0, 1) */
+    next() {
+        let t = (this.s = (this.s + 0x6d2b79f5) | 0);
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    }
+    /** standard normal (Box-Muller) */
+    normal() {
+        if (this.spare !== null) {
+            const v = this.spare;
+            this.spare = null;
+            return v;
+        }
+        let u = 0;
+        while (u === 0)
+            u = this.next();
+        const v = this.next();
+        const r = Math.sqrt(-2 * Math.log(u));
+        this.spare = r * Math.sin(2 * Math.PI * v);
+        return r * Math.cos(2 * Math.PI * v);
+    }
+    fork(salt) {
+        return new Rng(Math.imul((this.next() * 4294967296) >>> 0, 2654435761) ^ salt);
+    }
+}
+/** integer hash -> [0, 1) */
+function hash1(i, seed) {
+    let h = Math.imul(i | 0, 0x27d4eb2d) ^ Math.imul(seed | 0, 0x165667b1);
+    h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
+    h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+/** smooth 1D value noise in [-1, 1], unit feature size */
+function noise1(t, seed) {
+    const i = Math.floor(t);
+    const f = t - i;
+    const u = f * f * (3 - 2 * f);
+    const a = hash1(i, seed) * 2 - 1;
+    const b = hash1(i + 1, seed) * 2 - 1;
+    return a + (b - a) * u;
+}
+
+return { Rng, hash1, noise1 };
+})();
+// ---- source/images.js
+const __m_source_images = (() => {
+// Built-in images, drawn procedurally at startup (no network needed):
+// a dusk landscape with a full tonal range, and a test card with step
+// wedges, a ramp, a shaded sphere and a zone plate (great for moiré).
+const { Rng } = __m_sim_rng;
+function canvas(w, h) {
+    const c = typeof OffscreenCanvas !== 'undefined'
+        ? new OffscreenCanvas(w, h)
+        : Object.assign(document.createElement('canvas'), { width: w, height: h });
+    const ctx = c.getContext('2d');
+    return { c, ctx };
+}
+function ridge(rng, W, base, amp, rough) {
+    // midpoint displacement
+    const n = 257;
+    const pts = new Array(n).fill(0);
+    pts[0] = rng.next() * amp;
+    pts[n - 1] = rng.next() * amp;
+    for (let step = n - 1, a = amp; step > 1; step >>= 1, a *= rough) {
+        for (let i = step / 2; i < n; i += step) {
+            pts[i] = (pts[i - step / 2] + pts[i + step / 2]) / 2 + (rng.next() - 0.5) * a;
+        }
+    }
+    void W;
+    return pts.map(v => base - Math.max(0, v));
+}
+function pine(ctx, x, base, h) {
+    const tiers = 7;
+    for (let i = 0; i < tiers; i++) {
+        const t = i / tiers;
+        const y0 = base - h * t * 0.92;
+        const w = (h * 0.32) * (1 - t * 0.85);
+        ctx.beginPath();
+        ctx.moveTo(x - w, y0);
+        ctx.lineTo(x, y0 - h * 0.28);
+        ctx.lineTo(x + w, y0);
+        ctx.closePath();
+        ctx.fill();
+    }
+    ctx.fillRect(x - h * 0.02, base - h * 0.1, h * 0.04, h * 0.12);
+}
+function makeLandscape() {
+    const W = 960;
+    const H = 640;
+    const { c, ctx } = canvas(W, H);
+    const rng = new Rng(77);
+    const hz = H * 0.6;
+    const sky = ctx.createLinearGradient(0, 0, 0, hz);
+    sky.addColorStop(0, '#2c4a7a');
+    sky.addColorStop(0.45, '#7d9cc4');
+    sky.addColorStop(0.8, '#e9c9a0');
+    sky.addColorStop(1, '#fbe8c4');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, W, hz);
+    const sx = W * 0.63;
+    const sy = hz - 46;
+    const glow = ctx.createRadialGradient(sx, sy, 10, sx, sy, 300);
+    glow.addColorStop(0, 'rgba(255,236,190,0.95)');
+    glow.addColorStop(0.25, 'rgba(255,200,140,0.45)');
+    glow.addColorStop(1, 'rgba(255,170,120,0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, W, hz);
+    ctx.fillStyle = '#fff8e2';
+    ctx.beginPath();
+    ctx.arc(sx, sy, 30, 0, Math.PI * 2);
+    ctx.fill();
+    // streaky clouds
+    for (let i = 0; i < 18; i++) {
+        const y = hz * (0.12 + rng.next() * 0.6);
+        const a = 0.05 + rng.next() * 0.14;
+        ctx.fillStyle = y < hz * 0.4 ? `rgba(235,240,250,${a * 2})` : `rgba(255,236,210,${a * 1.6})`;
+        ctx.beginPath();
+        ctx.ellipse(rng.next() * W, y, 70 + rng.next() * 200, 5 + rng.next() * 12, 0, 0, Math.PI * 2);
+        ctx.fill();
+    }
+    const layers = [
+        [hz - 60, 150, 0.55, '#9aa2c0'],
+        [hz - 22, 110, 0.5, '#66708f'],
+        [hz + 2, 55, 0.6, '#3a405c'],
+    ];
+    const ridges = [];
+    for (const [base, amp, rough, col] of layers) {
+        const pts = ridge(rng, W, base, amp, rough);
+        ridges.push(pts);
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.moveTo(0, hz + 4);
+        pts.forEach((y, i) => ctx.lineTo((i / (pts.length - 1)) * W, y));
+        ctx.lineTo(W, hz + 4);
+        ctx.closePath();
+        ctx.fill();
+    }
+    // lake with a mirrored, darker ridge
+    const water = ctx.createLinearGradient(0, hz, 0, H);
+    water.addColorStop(0, '#efd6b4');
+    water.addColorStop(0.3, '#8094b8');
+    water.addColorStop(1, '#25324f');
+    ctx.fillStyle = water;
+    ctx.fillRect(0, hz, W, H - hz);
+    ctx.fillStyle = 'rgba(40,46,70,0.45)';
+    ctx.beginPath();
+    ctx.moveTo(0, hz);
+    ridges[2].forEach((y, i) => ctx.lineTo((i / (ridges[2].length - 1)) * W, hz + (hz - y) * 0.6));
+    ctx.lineTo(W, hz);
+    ctx.closePath();
+    ctx.fill();
+    // sun glitter
+    for (let y = hz + 2; y < H; y += 2.5 + (y - hz) * 0.02) {
+        const t = (y - hz) / (H - hz);
+        const w = 20 + t * 140 * (0.4 + rng.next());
+        ctx.fillStyle = `rgba(255,232,185,${0.75 * (1 - t) ** 1.5})`;
+        ctx.fillRect(sx - w / 2 + (rng.next() - 0.5) * 30 * t, y, w, 1.2 + t * 1.5);
+    }
+    // foreground shore and pines
+    ctx.fillStyle = '#07080f';
+    ctx.beginPath();
+    ctx.moveTo(0, H * 0.8);
+    for (let x = 0; x <= W * 0.42; x += 12)
+        ctx.lineTo(x, H * 0.8 + (x / (W * 0.42)) ** 2 * H * 0.2 + rng.next() * 6);
+    ctx.lineTo(0, H);
+    ctx.closePath();
+    ctx.fill();
+    for (let i = 0; i < 9; i++) {
+        const x = 18 + i * 36 + rng.next() * 20;
+        pine(ctx, x, H * 0.82 + (x / (W * 0.42)) ** 2 * H * 0.2, 150 + rng.next() * 170 - i * 14);
+    }
+    ctx.beginPath();
+    ctx.moveTo(W, H * 0.9);
+    ctx.lineTo(W * 0.86, H);
+    ctx.lineTo(W, H);
+    ctx.fill();
+    pine(ctx, W - 30, H * 0.93, 210);
+    pine(ctx, W - 80, H * 0.97, 140);
+    return c;
+}
+function makeTestCard() {
+    const W = 960;
+    const H = 720;
+    const { c, ctx } = canvas(W, H);
+    ctx.fillStyle = '#808080';
+    ctx.fillRect(0, 0, W, H);
+    // 11-step wedge
+    const steps = 11;
+    for (let i = 0; i < steps; i++) {
+        const v = Math.round((i / (steps - 1)) * 255);
+        ctx.fillStyle = `rgb(${v},${v},${v})`;
+        ctx.fillRect(20 + (i * (W - 40)) / steps, 20, (W - 40) / steps + 1, 100);
+    }
+    // continuous ramp
+    const ramp = ctx.createLinearGradient(20, 0, W - 20, 0);
+    ramp.addColorStop(0, '#000');
+    ramp.addColorStop(1, '#fff');
+    ctx.fillStyle = ramp;
+    ctx.fillRect(20, 132, W - 40, 56);
+    // shaded sphere on a dark plate
+    ctx.fillStyle = '#161616';
+    ctx.fillRect(20, 200, 450, 500);
+    const cx = 245;
+    const cy = 460;
+    const r = 175;
+    ctx.fillStyle = 'rgba(0,0,0,0.6)';
+    ctx.beginPath();
+    ctx.ellipse(cx + 40, cy + r * 0.95, r * 0.95, r * 0.22, 0, 0, Math.PI * 2);
+    ctx.fill();
+    const g = ctx.createRadialGradient(cx - 60, cy - 70, 8, cx, cy, r);
+    g.addColorStop(0, '#ffffff');
+    g.addColorStop(0.3, '#c8c8c8');
+    g.addColorStop(0.75, '#555');
+    g.addColorStop(1, '#1e1e1e');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+    // zone plate: spatial frequency rises linearly to the edge
+    const zs = 450;
+    const zx = W - 20 - zs;
+    const zy = 200;
+    const img = ctx.createImageData(zs, zs);
+    const k = Math.PI / zs;
+    for (let y = 0; y < zs; y++) {
+        for (let x = 0; x < zs; x++) {
+            const dx = x - zs / 2;
+            const dy = y - zs / 2;
+            const v = 0.5 + 0.5 * Math.cos(k * (dx * dx + dy * dy) * 0.5);
+            const o = (y * zs + x) * 4;
+            img.data[o] = img.data[o + 1] = img.data[o + 2] = v * 255;
+            img.data[o + 3] = 255;
+        }
+    }
+    ctx.putImageData(img, zx, zy);
+    // Siemens star below the zone plate
+    const scx = zx + zs / 2;
+    const scy = zy + zs + 25;
+    ctx.fillStyle = '#000';
+    for (let i = 0; i < 36; i += 2) {
+        ctx.beginPath();
+        ctx.moveTo(scx, scy);
+        ctx.arc(scx, scy, 22, (i / 36) * Math.PI * 2, ((i + 1) / 36) * Math.PI * 2);
+        ctx.fill();
+    }
+    return c;
+}
+let builtins = null;
+function builtinImages() {
+    if (!builtins)
+        builtins = { landscape: makeLandscape(), testcard: makeTestCard() };
+    return builtins;
+}
+
+return { makeLandscape, makeTestCard, builtinImages };
+})();
+// ---- driver/dither.js
+const __m_driver_dither = (() => {
+// Dithering on the printer's own dot grid. Cells are not square (a 9-pin
+// head at 120 dpi is 120 × 72), and that anisotropy is part of the look.
+//
+// Error diffusion runs row by row across the whole page: each band carries
+// its leftover error into the next band, exactly as if the page were one
+// continuous raster.
+const { Rng } = __m_sim_rng;
+const DITHERS = [
+    ['threshold', 'Threshold'],
+    ['random', 'Random noise'],
+    ['bayer2', 'Bayer 2×2'],
+    ['bayer4', 'Bayer 4×4'],
+    ['bayer8', 'Bayer 8×8'],
+    ['bluenoise', 'Blue noise'],
+    ['halftone', 'Halftone screen'],
+    ['floyd', 'Floyd–Steinberg'],
+    ['atkinson', 'Atkinson'],
+    ['jarvis', 'Jarvis–Judice–Ninke'],
+    ['stucki', 'Stucki'],
+    ['sierralite', 'Sierra Lite'],
+];
+// [dx, dy, weight]; weights are divided by the divisor
+const KERNELS = {
+    floyd: { d: 16, k: [[1, 0, 7], [-1, 1, 3], [0, 1, 5], [1, 1, 1]] },
+    // Atkinson only passes on 6/8 of the error: highlights and shadows clip
+    atkinson: { d: 8, k: [[1, 0, 1], [2, 0, 1], [-1, 1, 1], [0, 1, 1], [1, 1, 1], [0, 2, 1]] },
+    jarvis: { d: 48, k: [[1, 0, 7], [2, 0, 5], [-2, 1, 3], [-1, 1, 5], [0, 1, 7], [1, 1, 5], [2, 1, 3], [-2, 2, 1], [-1, 2, 3], [0, 2, 5], [1, 2, 3], [2, 2, 1]] },
+    stucki: { d: 42, k: [[1, 0, 8], [2, 0, 4], [-2, 1, 2], [-1, 1, 4], [0, 1, 8], [1, 1, 4], [2, 1, 2], [-2, 2, 1], [-1, 2, 2], [0, 2, 4], [1, 2, 2], [2, 2, 1]] },
+    sierralite: { d: 4, k: [[1, 0, 2], [-1, 1, 1], [0, 1, 1]] },
+};
+function bayer(n) {
+    // recursive index matrix, normalised to (rank + 0.5) / n²
+    let m = [[0]];
+    while (m.length < n) {
+        const s = m.length;
+        const next = [];
+        for (let y = 0; y < 2 * s; y++) {
+            next.push([]);
+            for (let x = 0; x < 2 * s; x++) {
+                const q = [0, 2, 3, 1][(y >= s ? 2 : 0) + (x >= s ? 1 : 0)];
+                next[y].push(4 * m[y % s][x % s] + q);
+            }
+        }
+        m = next;
+    }
+    const out = new Float32Array(n * n);
+    for (let y = 0; y < n; y++)
+        for (let x = 0; x < n; x++)
+            out[y * n + x] = (m[y][x] + 0.5) / (n * n);
+    return out;
+}
+let blueCache = null;
+const BLUE_N = 64;
+/** Void-and-cluster blue noise threshold matrix (Ulichney 1993), toroidal. */
+function blueNoise() {
+    if (blueCache)
+        return blueCache;
+    const N = BLUE_N;
+    const S = N * N;
+    const sigma = 1.5;
+    const R = 6;
+    const kern = [];
+    for (let dy = -R; dy <= R; dy++)
+        for (let dx = -R; dx <= R; dx++)
+            kern.push(Math.exp(-(dx * dx + dy * dy) / (2 * sigma * sigma)));
+    const energy = new Float32Array(S);
+    const bits = new Uint8Array(S);
+    const splat = (i, sign) => {
+        const x = i % N;
+        const y = (i / N) | 0;
+        let k = 0;
+        for (let dy = -R; dy <= R; dy++) {
+            const yy = ((y + dy) % N + N) % N;
+            for (let dx = -R; dx <= R; dx++, k++)
+                energy[yy * N + (((x + dx) % N) + N) % N] += sign * kern[k];
+        }
+    };
+    // pick extreme energy among cells with the given bit value
+    const find = (want, max) => {
+        let best = -1;
+        let bv = max ? -Infinity : Infinity;
+        for (let i = 0; i < S; i++) {
+            if (bits[i] !== want)
+                continue;
+            const e = energy[i];
+            if (max ? e > bv : e < bv) {
+                bv = e;
+                best = i;
+            }
+        }
+        return best;
+    };
+    const rng = new Rng(4242);
+    const initial = Math.floor(S * 0.1);
+    for (let n = 0; n < initial;) {
+        const i = Math.floor(rng.next() * S);
+        if (bits[i])
+            continue;
+        bits[i] = 1;
+        splat(i, 1);
+        n++;
+    }
+    // relax: move the tightest cluster into the largest void until stable
+    for (let iter = 0; iter < S; iter++) {
+        const c = find(1, true);
+        bits[c] = 0;
+        splat(c, -1);
+        const v = find(0, false);
+        bits[v] = 1;
+        splat(v, 1);
+        if (v === c)
+            break;
+    }
+    const rank = new Int32Array(S);
+    const proto = bits.slice();
+    const protoE = energy.slice();
+    // phase 1: rank the initial points by removing clusters
+    let ones = initial;
+    while (ones > 0) {
+        const c = find(1, true);
+        bits[c] = 0;
+        splat(c, -1);
+        rank[c] = --ones;
+    }
+    // phase 2 + 3: restore and fill voids
+    bits.set(proto);
+    energy.set(protoE);
+    for (let n = initial; n < S; n++) {
+        const v = find(0, false);
+        bits[v] = 1;
+        splat(v, 1);
+        rank[v] = n;
+    }
+    const out = new Float32Array(S);
+    for (let i = 0; i < S; i++)
+        out[i] = (rank[i] + 0.5) / S;
+    blueCache = out;
+    return out;
+}
+let spotCdf = null;
+/** The cosine spot function isn't tone-linear; remap it through its own CDF. */
+function spotLut() {
+    if (spotCdf)
+        return spotCdf;
+    const B = 1024;
+    const hist = new Float32Array(B);
+    const N = 256;
+    for (let j = 0; j < N; j++)
+        for (let i = 0; i < N; i++) {
+            const t = 0.5 - 0.25 * (Math.cos((2 * Math.PI * (i + 0.5)) / N) + Math.cos((2 * Math.PI * (j + 0.5)) / N));
+            hist[Math.min(B - 1, Math.floor(t * B))]++;
+        }
+    let acc = 0;
+    for (let b = 0; b < B; b++) {
+        acc += hist[b];
+        hist[b] = (acc - hist[b] / 2) / (N * N);
+    }
+    spotCdf = hist;
+    return hist;
+}
+function hash2(x, y, seed) {
+    let h = Math.imul(x, 0x27d4eb2d) ^ Math.imul(y, 0x165667b1) ^ Math.imul(seed, 0x9e3779b1);
+    h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
+    h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+class Ditherer {
+    o;
+    nCols;
+    err = null;
+    matrix = null;
+    mN = 0;
+    kernel;
+    constructor(o, nCols) {
+        this.o = o;
+        this.nCols = nCols;
+        this.kernel = KERNELS[o.kind];
+        if (this.kernel)
+            this.err = new Float32Array(3 * (nCols + 4));
+        if (o.kind.startsWith('bayer')) {
+            this.mN = Number(o.kind.slice(5));
+            this.matrix = bayer(this.mN);
+        }
+        else if (o.kind === 'bluenoise') {
+            this.mN = BLUE_N;
+            this.matrix = blueNoise();
+        }
+    }
+    /** Forget carried error (used when a region with no content intervenes). */
+    reset() {
+        this.err?.fill(0);
+    }
+    /**
+     * tone: pins × nCols ink fractions (0 = paper, 1 = solid), row-major by pin.
+     * row0: index of the band's first row on the page grid; topIn: its paper y.
+     * Returns pin masks per column.
+     */
+    band(tone, pins, row0, topIn) {
+        const n = this.nCols;
+        const cols = new Uint32Array(n);
+        const o = this.o;
+        if (this.kernel && this.err) {
+            const W = n + 4; // two cells of padding each side
+            const err = this.err;
+            const { d, k } = this.kernel;
+            for (let p = 0; p < pins; p++) {
+                const row = row0 + p;
+                const rev = o.serpentine && row % 2 === 1;
+                const cur = (row % 3) * W;
+                for (let s = 0; s < n; s++) {
+                    const c = rev ? n - 1 - s : s;
+                    const v = tone[p * n + c] + err[cur + c + 2];
+                    const on = v >= 0.5 ? 1 : 0;
+                    if (on)
+                        cols[c] |= 1 << p;
+                    const e = (v - on) / d;
+                    for (const [dx, dy, w] of k) {
+                        const cc = c + (rev ? -dx : dx);
+                        if (cc < 0 || cc >= n)
+                            continue;
+                        err[((row + dy) % 3) * W + cc + 2] += e * w;
+                    }
+                }
+                err.fill(0, cur, cur + W); // this row's slot becomes row + 3
+            }
+            return cols;
+        }
+        const m = this.matrix;
+        const N = this.mN;
+        const ca = Math.cos((o.angleDeg * Math.PI) / 180);
+        const sa = Math.sin((o.angleDeg * Math.PI) / 180);
+        const f = 2 * Math.PI * o.lpi;
+        const lut = o.kind === 'halftone' ? spotLut() : null;
+        for (let p = 0; p < pins; p++) {
+            const row = row0 + p;
+            const y = topIn + p * o.pitchIn;
+            for (let c = 0; c < n; c++) {
+                const v = tone[p * n + c];
+                if (v <= 0)
+                    continue;
+                let t;
+                if (m)
+                    t = m[(((row % N) + N) % N) * N + (c % N)];
+                else if (o.kind === 'halftone') {
+                    // clustered-dot screen in physical units, independent of the dot grid
+                    const x = (c + 0.5) / o.hDpi;
+                    const u = ca * x + sa * y;
+                    const w = -sa * x + ca * y;
+                    t = lut[Math.min(1023, Math.floor((0.5 - 0.25 * (Math.cos(f * u) + Math.cos(f * w))) * 1024))];
+                }
+                else if (o.kind === 'random')
+                    t = hash2(c, row, o.seed);
+                else
+                    t = 0.5;
+                if (v > t)
+                    cols[c] |= 1 << p;
+            }
+        }
+        return cols;
+    }
+}
+
+return { DITHERS, BLUE_N, blueNoise, Ditherer };
+})();
+// ---- source/document.js
+const __m_source_document = (() => {
+// The source document: a list of draw items positioned in paper inches.
+// Nothing is rasterised up front — the driver asks for strips with
+// render(), which paints into a reusable hidden canvas at whatever DPI it needs.
+//
+// Items live on layers. 'line' holds text and line art (thresholded by the
+// driver); 'image:<dither>' layers hold pictures (dithered). Each layer is
+// rendered separately so the driver can treat them differently, the way an
+// object-aware printer driver would.
+const { paperGeometry } = __m_config;
+const { DITHERS } = __m_driver_dither;
+const FONTS = ['Courier Prime', 'IBM Plex Mono', 'IBM Plex Sans', 'IBM Plex Serif'];
+function fontCss(family) {
+    const generic = /Sans/.test(family) ? 'sans-serif' : /Serif/.test(family) ? 'serif' : '"Courier New", monospace';
+    return `"${family}", ${generic}`;
+}
+function makeCanvas(w, h) {
+    const canvas = typeof OffscreenCanvas !== 'undefined'
+        ? new OffscreenCanvas(w, h)
+        : Object.assign(document.createElement('canvas'), { width: w, height: h });
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx)
+        throw new Error('2D canvas unavailable');
+    return { canvas, ctx };
+}
+async function loadFont(family) {
+    if (typeof document === 'undefined' || !document.fonts)
+        return;
+    const timeout = new Promise(r => setTimeout(r, 2500));
+    try {
+        await Promise.race([document.fonts.load(`20px ${fontCss(family)}`).then(() => undefined), timeout]);
+    }
+    catch { /* fall back silently */ }
+}
+class SourceDocument {
+    images;
+    paper;
+    items = [];
+    widthIn;
+    lengthIn;
+    contentTop = Infinity;
+    contentLeft = 0;
+    contentRight = 0;
+    contentBottom = -Infinity;
+    overflow = false;
+    missingImage = false;
+    layers = [];
+    canvas;
+    ctx;
+    /** pictures rasterised once per layer and DPI; each band copies its rows from here */
+    layerCache = new Map();
+    ascentK = 0.8;
+    descentK = 0.22;
+    constructor(s, images = {}) {
+        this.images = images;
+        this.paper = paperGeometry(s.paper.type);
+        this.widthIn = this.paper.widthIn;
+        const { canvas, ctx } = makeCanvas(1024, 128);
+        this.canvas = canvas;
+        this.ctx = ctx;
+        this.layout(s);
+        this.paper.sheets = Math.max(1, Math.ceil((this.contentBottom + 1e-6) / this.paper.sheetIn));
+        if (!this.paper.tractor)
+            this.paper.sheets = 1;
+        this.lengthIn = this.paper.sheets * this.paper.sheetIn;
+        if (!isFinite(this.contentTop)) {
+            this.contentTop = 0;
+            this.contentBottom = 0;
+        }
+        const set = new Set(this.items.map(i => i.layer));
+        this.layers = [...set].sort((a, b) => (a === 'line' ? -1 : b === 'line' ? 1 : a.localeCompare(b)));
+    }
+    static async create(s, images = {}) {
+        await loadFont(s.doc.font);
+        return new SourceDocument(s, images);
+    }
+    add(item) {
+        this.items.push(item);
+        this.contentTop = Math.min(this.contentTop, item.top);
+        this.contentBottom = Math.max(this.contentBottom, item.bottom);
+    }
+    text(text, x, base, sizeIn, font) {
+        this.add({ kind: 'text', layer: 'line', text, x, y: base, sizeIn, font, top: base - this.ascentK * sizeIn, bottom: base + this.descentK * sizeIn });
+    }
+    image(bitmap, x, y, w, dither) {
+        const h = (w * bitmap.height) / bitmap.width;
+        this.add({ kind: 'image', layer: `image:${dither}`, bitmap, x, w, top: y, bottom: y + h });
+        return h;
+    }
+    layout(s) {
+        const p = this.paper;
+        const d = s.doc;
+        const m = d.marginIn;
+        const left = p.stripIn + m;
+        const right = p.widthIn - p.stripIn - m;
+        // text, pictures and patterns all stay inside this box (long words may overrun a little)
+        this.contentLeft = Math.max(0, left - 0.1);
+        this.contentRight = Math.min(p.widthIn, right + 0.6);
+        const boxW = right - left;
+        const sizeIn = d.sizePt / 72;
+        const lineH = sizeIn * d.lineHeight;
+        const font = fontCss(d.font);
+        const ctx = this.ctx;
+        ctx.font = `100px ${font}`;
+        const measure = (t) => (ctx.measureText(t).width / 100) * sizeIn;
+        const mt = ctx.measureText('Hg');
+        this.ascentK = (mt.fontBoundingBoxAscent || 80) / 100;
+        this.descentK = (mt.fontBoundingBoxDescent || 22) / 100;
+        const ascent = this.ascentK * sizeIn;
+        const descent = this.descentK * sizeIn;
+        let sheet = 0;
+        let y = m;
+        y += this.addPattern(s, left, y, boxW, font);
+        if (s.image.source !== 'none' && d.pattern !== 'sampler') {
+            const bm = this.images[s.image.source];
+            if (bm) {
+                y += this.image(bm, left, y, boxW, 'default') + 0.3;
+            }
+            else
+                this.missingImage = true;
+        }
+        const sheetBottom = () => sheet * p.sheetIn + p.sheetIn - m;
+        const newLine = () => {
+            if (y + lineH > sheetBottom() + 1e-9) {
+                if (!p.tractor) {
+                    this.overflow = true;
+                    return false;
+                }
+                sheet++;
+                y = Math.max(y, sheet * p.sheetIn + m);
+            }
+            return true;
+        };
+        const emit = (text) => {
+            const base = y + (lineH - (ascent + descent)) / 2 + ascent;
+            if (text.trim())
+                this.text(text, left, base, sizeIn, font);
+            y += lineH;
+        };
+        if (!d.text.trim())
+            return;
+        const paras = d.text.replace(/\r/g, '').replace(/\t/g, '    ').split('\n');
+        outer: for (const para of paras) {
+            if (!para.length) {
+                if (!newLine())
+                    break;
+                emit('');
+                continue;
+            }
+            const tokens = para.split(/( +)/).filter(t => t.length);
+            let line = '';
+            for (const tok of tokens) {
+                const trial = line + tok;
+                if (line.trim() && !/^ +$/.test(tok) && measure(trial) > boxW) {
+                    if (!newLine())
+                        break outer;
+                    emit(line.replace(/ +$/, ''));
+                    line = tok;
+                }
+                else {
+                    line = trial;
+                }
+            }
+            if (!newLine())
+                break;
+            emit(line);
+        }
+    }
+    /** Optional test pattern above the text. Returns the height it used. */
+    addPattern(s, left, top, w, font) {
+        const pattern = s.doc.pattern;
+        if (pattern === 'none')
+            return 0;
+        const lw = 0.012;
+        if (pattern === 'sampler') {
+            // the same picture through every dither, 3 across
+            const bm = this.images[s.image.source === 'none' ? 'landscape' : s.image.source] ?? this.images.landscape;
+            if (!bm) {
+                this.missingImage = true;
+                return 0;
+            }
+            const cols = 3;
+            const gap = 0.3;
+            const cw = (w - gap * (cols - 1)) / cols;
+            const ch = (cw * bm.height) / bm.width;
+            const label = 9 / 72;
+            let y = top;
+            DITHERS.forEach(([kind, name], i) => {
+                const c = i % cols;
+                if (c === 0 && i > 0)
+                    y += ch + label * 2.6;
+                const x = left + c * (cw + gap);
+                this.image(bm, x, y, cw, kind);
+                this.text(name.toUpperCase(), x, y + ch + label * 1.5, label, font);
+            });
+            return y + ch + label * 2.6 - top + 0.1;
+        }
+        if (pattern === 'alignment') {
+            const h = 2.0;
+            this.add({
+                kind: 'shape', layer: 'line', top, bottom: top + h,
+                draw: ctx => {
+                    ctx.fillStyle = '#000';
+                    ctx.strokeStyle = '#000';
+                    ctx.lineWidth = lw;
+                    // vertical rules: bidirectional misregistration shows as zig-zags
+                    for (let x = 0; x <= w + 1e-6; x += 0.25)
+                        ctx.fillRect(left + x - lw / 2, top, lw, 1.1);
+                    // fine pitch ladder
+                    for (let x = 0; x < w * 0.5; x += 0.05)
+                        ctx.fillRect(left + x, top + 1.25, lw, 0.3);
+                    // diagonals and a circle: wobble and feed error show up here
+                    ctx.beginPath();
+                    ctx.moveTo(left + w * 0.55, top + 1.25);
+                    ctx.lineTo(left + w * 0.75, top + 1.95);
+                    ctx.moveTo(left + w * 0.75, top + 1.25);
+                    ctx.lineTo(left + w * 0.55, top + 1.95);
+                    ctx.stroke();
+                    ctx.beginPath();
+                    ctx.arc(left + w * 0.88, top + 1.6, 0.34, 0, Math.PI * 2);
+                    ctx.stroke();
+                    ctx.fillRect(left, top + 1.95, w, lw);
+                },
+            });
+            return h + 0.25;
+        }
+        // solid: ribbon depletion, pin wear and feed banding are easiest to see in fills
+        const h = 1.8;
+        this.add({
+            kind: 'shape', layer: 'line', top, bottom: top + h,
+            draw: ctx => {
+                ctx.fillStyle = '#000';
+                ctx.fillRect(left, top, w, 1.1);
+                let x = left;
+                for (let i = 0; x < left + w; i++) {
+                    const bw = 0.02 + (i % 6) * 0.03;
+                    ctx.fillRect(x, top + 1.3, bw, 0.5);
+                    x += bw * 2;
+                }
+            },
+        });
+        return h + 0.25;
+    }
+    /** Draw items (optionally one layer) whose bounds meet the region, with (x0, y0) at the canvas origin. */
+    drawItems(ctx, x0, y0, wIn, hIn, dpi, layer) {
+        ctx.fillStyle = '#000';
+        ctx.textBaseline = 'alphabetic';
+        ctx.imageSmoothingEnabled = true;
+        if ('imageSmoothingQuality' in ctx)
+            ctx.imageSmoothingQuality = 'high';
+        for (const it of this.items) {
+            if ((layer && it.layer !== layer) || it.bottom < y0 || it.top > y0 + hIn)
+                continue;
+            if (it.kind === 'text') {
+                ctx.setTransform(1, 0, 0, 1, 0, 0);
+                ctx.font = `${it.sizeIn * dpi}px ${it.font}`;
+                ctx.fillText(it.text, (it.x - x0) * dpi, (it.y - y0) * dpi);
+            }
+            else if (it.kind === 'shape') {
+                ctx.setTransform(dpi, 0, 0, dpi, -x0 * dpi, -y0 * dpi);
+                it.draw(ctx);
+            }
+            else {
+                if (it.x > x0 + wIn || it.x + it.w < x0)
+                    continue;
+                ctx.setTransform(1, 0, 0, 1, 0, 0);
+                ctx.drawImage(it.bitmap, (it.x - x0) * dpi, (it.top - y0) * dpi, it.w * dpi, (it.bottom - it.top) * dpi);
+            }
+        }
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+    }
+    /**
+     * Show the source as the driver sees it, in full colour: every layer drawn
+     * onto a visible canvas at the given view (paper drawn by the caller).
+     */
+    paint(ctx, x0, y0, wPx, hPx, dpi) {
+        this.drawItems(ctx, x0, y0, wPx / dpi, hPx / dpi, dpi);
+    }
+    cachedLayer(layer, dpi) {
+        const key = `${layer}@${dpi}`;
+        if (this.layerCache.has(key))
+            return this.layerCache.get(key);
+        const its = this.items.filter(i => i.layer === layer && i.kind === 'image');
+        let entry = null;
+        if (its.length) {
+            const x0 = Math.min(...its.map(i => i.x));
+            const x1 = Math.max(...its.map(i => i.x + i.w));
+            const y0 = Math.min(...its.map(i => i.top));
+            const y1 = Math.max(...its.map(i => i.bottom));
+            const w = Math.ceil((x1 - x0) * dpi) + 2;
+            const h = Math.ceil((y1 - y0) * dpi) + 2;
+            if (w * h <= 24e6) {
+                const { ctx } = makeCanvas(w, h);
+                ctx.clearRect(0, 0, w, h);
+                this.drawItems(ctx, x0, y0, x1 - x0, y1 - y0, dpi, layer);
+                entry = { x0, y0, w, h, data: ctx.getImageData(0, 0, w, h).data };
+            }
+        }
+        this.layerCache.set(key, entry);
+        return entry;
+    }
+    touches(layer, y0, y1) {
+        return this.items.some(it => it.layer === layer && it.bottom >= y0 && it.top <= y1);
+    }
+    render(x0, y0, wIn, hIn, dpi, layer = 'line', raw = false) {
+        const w = Math.max(1, Math.ceil(wIn * dpi));
+        const h = Math.max(1, Math.ceil(hIn * dpi));
+        if (this.canvas.width < w || this.canvas.height < h) {
+            this.canvas.width = Math.max(this.canvas.width, w);
+            this.canvas.height = Math.max(this.canvas.height, h);
+        }
+        const isImage = layer !== 'line';
+        if (isImage && raw) {
+            const c = this.cachedLayer(layer, dpi);
+            if (c) {
+                // copy the strip out of the cached raster (transparent outside the picture)
+                const out = new Uint8ClampedArray(w * h * 4);
+                const ox = Math.round((x0 - c.x0) * dpi);
+                const oy = Math.round((y0 - c.y0) * dpi);
+                const xa = Math.max(0, -ox);
+                const xb = Math.min(w, c.w - ox);
+                if (xb > xa) {
+                    for (let yy = 0; yy < h; yy++) {
+                        const cy = oy + yy;
+                        if (cy < 0 || cy >= c.h)
+                            continue;
+                        const src = (cy * c.w + ox + xa) * 4;
+                        out.set(c.data.subarray(src, src + (xb - xa) * 4), (yy * w + xa) * 4);
+                    }
+                }
+                return { w, h, rgba: out };
+            }
+        }
+        const ctx = this.ctx;
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        if (isImage)
+            ctx.clearRect(0, 0, w, h);
+        else {
+            ctx.fillStyle = '#fff';
+            ctx.fillRect(0, 0, w, h);
+        }
+        this.drawItems(ctx, x0, y0, wIn, hIn, dpi, layer);
+        const img = ctx.getImageData(0, 0, w, h).data;
+        if (raw)
+            return { w, h, rgba: img };
+        const cov = new Float32Array(w * h);
+        const alpha = isImage ? new Float32Array(w * h) : undefined;
+        for (let i = 0, j = 0; i < cov.length; i++, j += 4) {
+            cov[i] = 1 - (0.2126 * img[j] + 0.7152 * img[j + 1] + 0.0722 * img[j + 2]) / 255;
+            if (alpha)
+                alpha[i] = img[j + 3] / 255;
+        }
+        return { w, h, cov, alpha };
+    }
+}
+
+return { FONTS, loadFont, SourceDocument };
+})();
+// ---- driver/driver.js
+const __m_driver_driver = (() => {
+// The driver: turns a RasterSource into the command stream a real printer
+// would receive (ESC/P-like). It samples the source on the printer's own dot
+// grid, slices the page into head-height bands and, when asked, splits bands
+// so no pin has to fire on consecutive columns.
+//
+// Line art (text, rules) is thresholded. Pictures go through a tone pipeline
+// (contrast, gamma, sRGB → reflectance, dot-gain compensation) and are then
+// dithered with error carried continuously from band to band.
+const { Ditherer } = __m_driver_dither;
+const PLANE_K = 3; // planes: 0 C, 1 M, 2 Y, 3 K
+function bandHeightIn(o) {
+    return o.pins * o.pitchIn;
+}
+function sourceDpi(o) {
+    // 2× the finer of the two dot pitches is enough for area-averaging; more only costs time
+    return o.sourceDpi ?? Math.min(720, Math.max(288, Math.ceil(Math.max(o.hDpi, 1 / o.pitchIn) * 2)));
+}
+/**
+ * Area-average one layer of one band onto the dot grid.
+ * Returns mean coverage per cell, and for image layers the mean picture
+ * luminance inside the picture plus how much of the cell the picture covers.
+ */
+function sampleCells(src, o, topIn, layer = 'line') {
+    const dpi = sourceDpi(o);
+    const nCols = Math.ceil(src.widthIn * o.hDpi);
+    // only rasterise across the printable part of the line, starting on a column boundary
+    const c0 = Math.max(0, Math.floor((src.contentLeft ?? 0) * o.hDpi));
+    const c1 = Math.min(nCols, Math.ceil((src.contentRight ?? src.widthIn) * o.hDpi));
+    // a dot's cell spans ±half a pitch around the pin centre
+    const y0 = topIn - o.pitchIn / 2;
+    const r = src.render(c0 / o.hDpi, y0, (c1 - c0) / o.hDpi, o.pins * o.pitchIn, dpi, layer, true);
+    const n = o.pins * nCols;
+    const sum = new Float32Array(n);
+    const wsum = new Float32Array(n);
+    const cnt = new Float32Array(n);
+    const rowToPin = o.pitchIn * dpi;
+    const colScale = o.hDpi / dpi;
+    const image = layer !== 'line';
+    // precompute which column each pixel falls in (same for every row)
+    const colOf = new Int32Array(r.w);
+    for (let xx = 0; xx < r.w; xx++)
+        colOf[xx] = Math.min(c1, c0 + Math.floor((xx + 0.5) * colScale));
+    const px = r.rgba;
+    for (let yy = 0; yy < r.h; yy++) {
+        const p = Math.floor(yy / rowToPin);
+        if (p >= o.pins)
+            break;
+        const rowOff = yy * r.w;
+        const binOff = p * nCols;
+        for (let xx = 0; xx < r.w; xx++) {
+            const c = colOf[xx];
+            if (c >= c1)
+                break;
+            const i = binOff + c;
+            let cv;
+            let al = 1;
+            if (px) {
+                const j = (rowOff + xx) * 4;
+                cv = 1 - (0.2126 * px[j] + 0.7152 * px[j + 1] + 0.0722 * px[j + 2]) / 255;
+                if (image)
+                    al = px[j + 3] / 255;
+            }
+            else {
+                cv = r.cov[rowOff + xx];
+                if (image && r.alpha)
+                    al = r.alpha[rowOff + xx];
+            }
+            if (image) {
+                sum[i] += cv * al;
+                wsum[i] += al;
+            }
+            else
+                sum[i] += cv;
+            cnt[i] += 1;
+        }
+    }
+    if (!image || (!px && !r.alpha)) {
+        for (let i = 0; i < n; i++)
+            sum[i] = cnt[i] > 0 ? sum[i] / cnt[i] : 0;
+        return image ? { cov: sum, frac: cnt.map(v => (v > 0 ? 1 : 0)) } : { cov: sum };
+    }
+    for (let i = 0; i < n; i++) {
+        sum[i] = wsum[i] > 0 ? sum[i] / wsum[i] : 0;
+        wsum[i] = cnt[i] > 0 ? wsum[i] / cnt[i] : 0;
+    }
+    return { cov: sum, frac: wsum };
+}
+const srgbToLinear = (v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+/** Picture luminance → fraction of cells that should get a dot. */
+function toneCurve(o) {
+    const g = 1 / Math.max(0.05, o.gamma);
+    const c = o.dotGain;
+    const max = c > 0 ? 1 - Math.exp(-c) : 1;
+    return (lum) => {
+        let L = (lum - 0.5) * o.contrast + 0.5 + o.brightness;
+        L = Math.min(1, Math.max(0, L)) ** g;
+        const R = o.linearize ? srgbToLinear(L) : L;
+        const area = 1 - R; // ink coverage we want on paper
+        // overlapping round dots: coverage(f) ≈ (1 − e^(−c·f)) / (1 − e^(−c)); invert it
+        return c > 0 ? Math.min(1, -Math.log(1 - area * max) / c) : area;
+    };
+}
+function trim(cols) {
+    let a = 0;
+    let b = cols.length - 1;
+    while (a <= b && !cols[a])
+        a++;
+    while (b >= a && !cols[b])
+        b--;
+    if (a > b)
+        return null;
+    return { start: a, cols: cols.slice(a, b + 1) };
+}
+/** Split so a pin never fires in two consecutive columns of the same pass. */
+function splitAdjacent(cols) {
+    const even = new Uint32Array(cols.length);
+    const odd = new Uint32Array(cols.length);
+    for (let i = 0; i < cols.length; i++)
+        (i % 2 ? odd : even)[i] = cols[i];
+    return [even, odd];
+}
+/** Rasterise and dither one band into full-width pin masks. */
+class BandRasterizer {
+    src;
+    o;
+    ditherers = new Map();
+    tone;
+    nCols;
+    constructor(src, o) {
+        this.src = src;
+        this.o = o;
+        this.nCols = Math.ceil(src.widthIn * o.hDpi);
+        this.tone = o.image ? toneCurve(o.image) : null;
+    }
+    ditherer(layer) {
+        let d = this.ditherers.get(layer);
+        if (!d) {
+            const im = this.o.image;
+            const k = layer.split(':')[1];
+            const kind = (k && k !== 'default' ? k : im.dither);
+            d = new Ditherer({ kind, serpentine: im.serpentine, lpi: im.lpi, angleDeg: im.angleDeg, hDpi: this.o.hDpi, pitchIn: this.o.pitchIn, seed: im.seed }, this.nCols);
+            this.ditherers.set(layer, d);
+        }
+        return d;
+    }
+    band(topIn, bandIndex) {
+        const { src, o } = this;
+        const n = this.nCols;
+        const cols = new Uint32Array(n);
+        const y0 = topIn - o.pitchIn / 2;
+        const y1 = y0 + o.pins * o.pitchIn;
+        for (const layer of src.layers ?? ['line']) {
+            const isImage = layer.startsWith('image');
+            if (src.touches && !src.touches(layer, y0, y1)) {
+                if (isImage)
+                    this.ditherers.get(layer)?.reset();
+                continue;
+            }
+            const s = sampleCells(src, o, topIn, layer);
+            if (!isImage || !this.tone || !s.frac) {
+                for (let p = 0; p < o.pins; p++) {
+                    for (let c = 0; c < n; c++)
+                        if (s.cov[p * n + c] >= o.threshold)
+                            cols[c] |= 1 << p;
+                }
+                continue;
+            }
+            const tone = new Float32Array(o.pins * n);
+            for (let i = 0; i < tone.length; i++) {
+                const f = s.frac[i];
+                if (f > 0)
+                    tone[i] = f * this.tone(1 - s.cov[i]);
+            }
+            const bits = this.ditherer(layer).band(tone, o.pins, bandIndex * o.pins, topIn);
+            for (let c = 0; c < n; c++)
+                cols[c] |= bits[c];
+        }
+        return cols;
+    }
+}
+function* drive(src, o) {
+    yield { op: 'mode', hDpi: o.hDpi, pins: o.pins, pitchIn: o.pitchIn, feedUnitIn: o.feedUnitIn };
+    yield { op: 'ribbon', plane: PLANE_K };
+    const bandUnits = Math.round(bandHeightIn(o) / o.feedUnitIn);
+    const raster = new BandRasterizer(src, o);
+    // the head starts at top of form (y = 0); bands sit on whole feed units
+    let posUnits = 0;
+    let unit = Math.max(0, Math.floor((src.contentTop - o.pitchIn) / o.feedUnitIn));
+    const endUnits = Math.ceil(src.contentBottom / o.feedUnitIn);
+    let band = 0;
+    for (; unit <= endUnits; unit += bandUnits, band++) {
+        const t = trim(raster.band(unit * o.feedUnitIn, band));
+        if (!t)
+            continue;
+        if (unit > posUnits) {
+            yield { op: 'feed', steps: unit - posUnits };
+            posUnits = unit;
+        }
+        const passes = o.split ? splitAdjacent(t.cols) : [t.cols];
+        let sub = 0;
+        for (const p of passes) {
+            const tp = trim(p);
+            if (!tp)
+                continue;
+            yield { op: 'band', plane: PLANE_K, startCol: t.start + tp.start, cols: tp.cols, band, sub: sub++ };
+        }
+    }
+    yield { op: 'end' };
+}
+
+return { PLANE_K, bandHeightIn, sampleCells, toneCurve, BandRasterizer, drive };
+})();
+// ---- printer/motion.js
+const __m_printer_motion = (() => {
+// Trapezoidal (or triangular, for short hops) carriage move.
+class Move {
+    t0;
+    x0;
+    x1;
+    a;
+    dir;
+    ta; // accel duration
+    tc; // cruise duration
+    vPeak;
+    duration;
+    dAcc;
+    constructor(t0, x0, x1, vmax, a) {
+        this.t0 = t0;
+        this.x0 = x0;
+        this.x1 = x1;
+        this.a = a;
+        const d = Math.abs(x1 - x0);
+        this.dir = x1 >= x0 ? 1 : -1;
+        this.ta = Math.min(vmax / a, Math.sqrt(d / a));
+        this.vPeak = a * this.ta;
+        this.dAcc = 0.5 * a * this.ta * this.ta;
+        this.tc = this.vPeak > 0 ? Math.max(0, d - 2 * this.dAcc) / this.vPeak : 0;
+        this.duration = 2 * this.ta + this.tc;
+    }
+    get t1() {
+        return this.t0 + this.duration;
+    }
+    /** start of constant-velocity section */
+    get cruiseT() {
+        return this.t0 + this.ta;
+    }
+    get cruiseX() {
+        return this.x0 + this.dir * this.dAcc;
+    }
+    pos(t) {
+        const tau = Math.min(Math.max(t - this.t0, 0), this.duration);
+        const { a, ta, tc, vPeak, dir } = this;
+        let s;
+        if (tau < ta)
+            s = 0.5 * a * tau * tau;
+        else if (tau < ta + tc)
+            s = this.dAcc + vPeak * (tau - ta);
+        else {
+            const td = tau - ta - tc;
+            s = this.dAcc + vPeak * tc + vPeak * td - 0.5 * a * td * td;
+        }
+        return this.x0 + dir * s;
+    }
+    /** signed velocity */
+    vel(t) {
+        const tau = t - this.t0;
+        if (tau <= 0 || tau >= this.duration)
+            return 0;
+        const { a, ta, tc, vPeak, dir } = this;
+        if (tau < ta)
+            return dir * a * tau;
+        if (tau < ta + tc)
+            return dir * vPeak;
+        return dir * (vPeak - a * (tau - ta - tc));
+    }
+}
+
+return { Move };
+})();
+// ---- printer/ribbon.js
+const __m_printer_ribbon = (() => {
+// The ribbon as a 2D ink map: position along the loop (u) × height across it (v).
+// Each strike takes ink from the spot it hits; ink wicks back over time
+// (evaluated lazily per cell from the time it was last touched).
+const RIBBON_HEIGHT_IN = 0.5;
+const DU = 0.01; // cell size along the ribbon, inches
+const DV = 0.004; // cell size across the ribbon, inches
+class Ribbon {
+    p;
+    nu;
+    nv;
+    ink;
+    last;
+    constructor(p) {
+        this.p = p;
+        this.nu = Math.max(8, Math.ceil(p.lengthIn / DU));
+        this.nv = Math.ceil(RIBBON_HEIGHT_IN / DV);
+        this.ink = new Float32Array(this.nu * this.nv).fill(p.ink);
+        this.last = new Float32Array(this.nu * this.nv);
+    }
+    get lengthIn() {
+        return this.nu * DU;
+    }
+    cell(u, v) {
+        const iu = ((Math.floor(u / DU) % this.nu) + this.nu) % this.nu;
+        const iv = Math.min(this.nv - 1, Math.max(0, Math.floor(v / DV)));
+        return iv * this.nu + iu;
+    }
+    recovered(i, t) {
+        const dt = t - this.last[i];
+        const cap = this.p.ink;
+        if (dt <= 0 || this.p.reinkSec <= 0)
+            return this.ink[i];
+        return cap - (cap - this.ink[i]) * Math.exp(-dt / this.p.reinkSec);
+    }
+    /** Strike at (u, v) with the given energy. Returns the ink available before depletion. */
+    strike(u, v, t, energy) {
+        const i = this.cell(u, v);
+        const ink = this.recovered(i, t);
+        this.ink[i] = ink * Math.max(0, 1 - this.p.depletion * energy);
+        this.last[i] = t;
+        return ink;
+    }
+    /** Current ink at a cell (for display). */
+    peek(iu, iv, t) {
+        return this.recovered(iv * this.nu + iu, t);
+    }
+}
+
+return { RIBBON_HEIGHT_IN, Ribbon };
+})();
+// ---- printer/printer.js
+const __m_printer_printer = (() => {
+// The printer: firmware + mechanics. Consumes the command stream and turns it
+// into a timeline of carriage moves, paper feeds and pin impacts on a
+// simulated clock (seconds). Dots land where the physics puts them:
+//   impact x = true head position at (fire time + flight time) + pin offset
+// where the true position includes belt wobble, jitter and backlash, and the
+// fire time is what the firmware *thinks* is right (its own flight/stagger
+// compensation, which may be off).
+const { HEADS, MM } = __m_config;
+const { Move } = __m_printer_motion;
+const { Ribbon, RIBBON_HEIGHT_IN } = __m_printer_ribbon;
+const { Rng, noise1 } = __m_sim_rng;
+const HOME_X = -0.4;
+const FEED_STEP_S = 0.0004;
+const FEED_SETTLE_S = 0.008;
+class PrinterSim {
+    s;
+    job;
+    store;
+    time = 0;
+    done = false;
+    ribbon;
+    geo;
+    lastImpact;
+    stagger;
+    wear;
+    stats = { passes: 0, impacts: 0, dropped: 0, broken: 0, feeds: 0 };
+    /** when set, every impact is appended as [t, energy, pin] for the sound engine */
+    audioLog = null;
+    hDpi = 120;
+    pinsAddr = 8;
+    pitch = 1 / 72;
+    feedUnit = 1 / 216;
+    headX = HOME_X;
+    paperY = 0;
+    visY = 0;
+    pendingFeed = 0;
+    ribbonAdv = 0;
+    tPlan = 0;
+    ended = false;
+    queue = [];
+    cur = null;
+    lastFire;
+    fwStagger;
+    pinYErr;
+    rng;
+    noiseSeed;
+    plane = 3;
+    constructor(s, job, store) {
+        this.s = s;
+        this.job = job;
+        this.store = store;
+        this.geo = HEADS[s.printer.model];
+        const n = this.geo.pins;
+        this.pitch = this.geo.pitchIn;
+        this.pinsAddr = this.geo.pinsUsed;
+        this.feedUnit = this.geo.feedUnitIn;
+        this.rng = new Rng(s.seed);
+        const pinRng = this.rng.fork(1);
+        this.noiseSeed = (s.seed * 7919) | 0;
+        this.ribbon = new Ribbon(s.ribbon);
+        this.lastImpact = new Float64Array(n).fill(-1);
+        this.lastFire = new Float64Array(n).fill(-1);
+        this.stagger = new Float32Array(n);
+        this.fwStagger = new Float32Array(n);
+        this.wear = new Float32Array(n);
+        this.pinYErr = new Float32Array(n);
+        for (let p = 0; p < n; p++) {
+            const off = this.geo.staggered && p % 2 ? s.head.staggerMm * MM : 0;
+            this.stagger[p] = off;
+            this.fwStagger[p] = this.geo.staggered && p % 2 ? off + s.head.fwStaggerErrorMm * MM : 0;
+            const w = pinRng.next();
+            this.wear[p] = Math.min(0.95, s.pins.wear * w * w * 1.6);
+            this.pinYErr[p] = pinRng.normal() * s.pins.yJitterMm * MM * 0.6;
+        }
+    }
+    get pinDiameterIn() {
+        return this.s.head.pinDiameterMm * MM;
+    }
+    /** Ribbon position (u) currently under the head. */
+    get ribbonU() {
+        const c = this.cur;
+        if (c && c.kind === 'print')
+            return c.ribbon0 + this.s.ribbon.advance * Math.abs(this.head().x - c.move.x0) + this.head().x;
+        return this.ribbonAdv + this.headX;
+    }
+    get endTime() {
+        return this.tPlan;
+    }
+    /** Advance the clock to T, emitting impacts. Stops early (returns false) past the deadline. */
+    advanceTo(T, deadline = Infinity) {
+        let n = 0;
+        for (;;) {
+            if (!this.cur) {
+                this.cur = this.nextSegment();
+                if (!this.cur) {
+                    this.done = true;
+                    break;
+                }
+                if (this.cur.kind === 'print')
+                    this.stats.passes++;
+            }
+            const seg = this.cur;
+            const ev = seg.events;
+            while (seg.ei < ev.length && ev[seg.ei].t <= T) {
+                this.emit(seg, ev[seg.ei++]);
+                if ((++n & 255) === 0 && performance.now() > deadline) {
+                    this.time = ev[seg.ei - 1].t;
+                    return false;
+                }
+            }
+            if (seg.t1 <= T) {
+                this.visY = seg.y1;
+                this.cur = null;
+                if (performance.now() > deadline) {
+                    this.time = seg.t1;
+                    return false;
+                }
+                continue;
+            }
+            break;
+        }
+        this.time = this.done ? Math.min(T, this.tPlan) : T;
+        return true;
+    }
+    /** Time of the next thing that happens (for single-stepping). */
+    nextEventTime() {
+        const c = this.cur;
+        if (c && c.ei < c.events.length)
+            return c.events[c.ei].t + 1e-5;
+        if (c)
+            return c.t1;
+        return this.time + 1e-4;
+    }
+    head(t = this.time) {
+        const c = this.cur;
+        if (!c)
+            return { x: this.done ? HOME_X : this.headX, y: this.visY, printing: false, dir: 1 };
+        let y = c.y1;
+        if (c.feedT1 > c.t0)
+            y = c.y0 + (c.y1 - c.y0) * Math.min(1, Math.max(0, (t - c.t0) / (c.feedT1 - c.t0)));
+        const x = c.kind === 'print' ? this.trueX(c.move, t) : c.move.pos(t);
+        return { x, y, printing: c.kind === 'print', dir: c.move.dir };
+    }
+    trueX(m, t) {
+        const c = this.s.carriage;
+        let x = m.pos(t) - m.dir * (c.backlashMm * MM) / 2;
+        const tau = t - m.cruiseT;
+        const w = 2 * Math.PI * c.wobbleHz;
+        const z = Math.min(0.99, c.wobbleDamping);
+        if (tau >= 0)
+            x -= m.dir * c.wobbleMm * MM * Math.exp(-z * w * tau) * Math.cos(w * Math.sqrt(1 - z * z) * tau);
+        else if (t > m.t0)
+            x -= m.dir * c.wobbleMm * MM;
+        x += c.jitterMm * MM * noise1(t * c.jitterHz, this.noiseSeed);
+        return x;
+    }
+    nextSegment() {
+        if (this.queue.length)
+            return this.queue.shift();
+        for (;;) {
+            const r = this.job.next();
+            if (r.done)
+                return this.planEnd();
+            const c = r.value;
+            switch (c.op) {
+                case 'mode':
+                    this.hDpi = c.hDpi;
+                    this.pinsAddr = Math.min(c.pins, this.geo.pins);
+                    this.pitch = c.pitchIn;
+                    this.feedUnit = c.feedUnitIn;
+                    break;
+                case 'ribbon':
+                    this.plane = c.plane;
+                    break;
+                case 'feed':
+                    this.pendingFeed += c.steps;
+                    break;
+                case 'band':
+                    this.planBand(c.startCol, c.cols);
+                    return this.queue.shift() ?? null;
+                case 'end':
+                    return this.planEnd();
+            }
+        }
+    }
+    planTravel(toX) {
+        const s = this.s;
+        let feedDur = 0;
+        const y0 = this.paperY;
+        if (this.pendingFeed > 0) {
+            const steps = this.pendingFeed;
+            this.pendingFeed = 0;
+            let d = steps * this.feedUnit * (1 + s.feed.scaleErrorPct / 100);
+            d += s.feed.stepNoiseMm * MM * Math.sqrt(steps) * this.rng.normal();
+            if (this.rng.next() < s.feed.slipChance)
+                d -= s.feed.slipMm * MM;
+            this.paperY += d;
+            this.stats.feeds++;
+            feedDur = steps * FEED_STEP_S + FEED_SETTLE_S;
+        }
+        const move = new Move(this.tPlan, this.headX, toX, s.carriage.slewSpeed, s.carriage.accel * 1.5);
+        const dur = Math.max(move.duration, feedDur);
+        if (dur <= 0)
+            return;
+        this.ribbonAdv += s.ribbon.advance * Math.abs(toX - this.headX);
+        this.queue.push({
+            kind: 'travel', t0: this.tPlan, t1: this.tPlan + dur, move, y0, y1: this.paperY,
+            feedT1: this.tPlan + feedDur, events: [], ei: 0, ribbon0: 0, plane: this.plane,
+        });
+        this.tPlan += dur;
+        this.headX = toX;
+    }
+    planBand(startCol, cols) {
+        const s = this.s;
+        const v = s.carriage.speed;
+        const a = s.carriage.accel;
+        const fwFlight = s.pins.fwFlightMs / 1000;
+        const flight = s.pins.flightMs / 1000;
+        const xFirst = (startCol + 0.5) / this.hDpi;
+        const xLast = (startCol + cols.length - 0.5) / this.hDpi;
+        let maxSt = 0;
+        for (let p = 0; p < this.geo.pins; p++)
+            maxSt = Math.max(maxSt, Math.abs(this.fwStagger[p]));
+        const ramp = (v * v) / (2 * a) + maxSt + v * Math.max(flight, fwFlight) + 0.05;
+        let dir = 1;
+        if (s.printer.bidirectional) {
+            const dL = Math.abs(this.headX - (xFirst - ramp));
+            const dR = Math.abs(this.headX - (xLast + ramp));
+            dir = dR < dL ? -1 : 1;
+        }
+        const xa = dir > 0 ? xFirst - ramp : xLast + ramp;
+        const xb = dir > 0 ? xLast + ramp : xFirst - ramp;
+        this.planTravel(xa);
+        const move = new Move(this.tPlan, xa, xb, v, a);
+        const tc0 = move.cruiseT;
+        const xc0 = move.cruiseX;
+        const P = s.pins;
+        const rec = P.recoveryMs / 1000;
+        const tj = P.timingJitterUs * 1e-6;
+        const yj = P.yJitterMm * MM;
+        const events = [];
+        const n = cols.length;
+        for (let k = 0; k < n; k++) {
+            const j = dir > 0 ? k : n - 1 - k;
+            const mask = cols[j];
+            if (!mask)
+                continue;
+            const colX = (startCol + j + 0.5) / this.hDpi;
+            for (let p = 0; p < this.pinsAddr; p++) {
+                if (!((mask >>> p) & 1))
+                    continue;
+                const target = colX - this.fwStagger[p] - dir * v * fwFlight;
+                const tf = tc0 + ((target - xc0) * dir) / v + tj * this.rng.normal();
+                const since = tf - this.lastFire[p];
+                let rf = 1;
+                if (this.lastFire[p] >= 0 && since < rec) {
+                    if (P.recoveryMode === 'drop') {
+                        this.stats.dropped++;
+                        continue;
+                    }
+                    rf = Math.max(0, since / rec) ** 2;
+                }
+                this.lastFire[p] = tf;
+                if (P.brokenPin === p + 1) {
+                    this.stats.broken++;
+                    continue;
+                }
+                const energy = P.force * (1 - this.wear[p]) * (1 + P.energyJitter * this.rng.normal()) * rf;
+                if (energy < 0.03)
+                    continue;
+                const ti = tf + flight * (1 + 0.03 * this.rng.normal());
+                events.push({
+                    t: ti,
+                    x: this.trueX(move, ti) + this.stagger[p],
+                    y: this.paperY + p * this.pitch + this.pinYErr[p] + yj * this.rng.normal(),
+                    pin: p,
+                    energy,
+                    vx: move.vel(ti),
+                });
+            }
+        }
+        events.sort((e1, e2) => e1.t - e2.t);
+        this.queue.push({
+            kind: 'print', t0: this.tPlan, t1: move.t1, move, y0: this.paperY, y1: this.paperY,
+            feedT1: this.tPlan, events, ei: 0, ribbon0: this.ribbonAdv, plane: this.plane,
+        });
+        this.ribbonAdv += s.ribbon.advance * Math.abs(xb - xa);
+        this.tPlan = move.t1;
+        this.headX = xb;
+    }
+    planEnd() {
+        if (this.ended)
+            return this.queue.shift() ?? null;
+        this.ended = true;
+        this.planTravel(HOME_X);
+        return this.queue.shift() ?? null;
+    }
+    emit(seg, ev) {
+        const s = this.s;
+        const u = seg.ribbon0 + s.ribbon.advance * Math.abs(ev.x - seg.move.x0) + ev.x;
+        const span = (this.geo.pins - 1) * this.pitch;
+        const vR = RIBBON_HEIGHT_IN / 2 - span / 2 + ev.pin * this.pitch;
+        const ink = this.ribbon.strike(u, vR, ev.t, ev.energy);
+        const mass = ev.energy * ink * s.ribbon.transfer;
+        // printed dot = pin tip footprint, grown by fabric compression with harder strikes
+        const r = ((s.head.pinDiameterMm * MM) / 2) * (0.9 + 0.22 * Math.min(ev.energy, 1.6));
+        const dwell = s.pins.dwellMs / 1000;
+        this.store.push(ev.x, ev.y, r, mass, ev.vx * dwell, 0, u % 16, vR, seg.plane, Math.min(1, this.wear[ev.pin] * 2), ev.pin, ev.energy);
+        this.lastImpact[ev.pin] = ev.t;
+        if (this.audioLog)
+            this.audioLog.push(ev.t, ev.energy, ev.pin);
+        this.stats.impacts++;
+    }
+}
+
+return { PrinterSim };
+})();
+// ---- printer/impacts.js
+const __m_printer_impacts = (() => {
+// Impacts are the source of truth for rendering: everything needed to draw a
+// dot at any zoom, captured at the moment it happened.
+const IMPACT_FLOATS = 12;
+// layout: x, y, radius, mass, smearX, smearY, ribbonU, ribbonV, plane, wear, pin, energy
+const CHUNK = 2048; // impacts per culling chunk
+class ImpactStore {
+    data = new Float32Array(IMPACT_FLOATS * 65536);
+    count = 0;
+    /** per-chunk bounds (minX, minY, maxX, maxY) so renderers can skip off-screen work */
+    bounds = new Float32Array(4 * 64);
+    /** bumps when the store is cleared, so renderers know to start over */
+    generation = 0;
+    clear() {
+        this.count = 0;
+        this.generation++;
+    }
+    push(x, y, r, mass, sx, sy, u, v, plane, wear, pin, energy) {
+        if ((this.count + 1) * IMPACT_FLOATS > this.data.length) {
+            const next = new Float32Array(this.data.length * 2);
+            next.set(this.data);
+            this.data = next;
+        }
+        const ci = (this.count / CHUNK) | 0;
+        if ((ci + 1) * 4 > this.bounds.length) {
+            const nb = new Float32Array(this.bounds.length * 2);
+            nb.set(this.bounds);
+            this.bounds = nb;
+        }
+        const b = this.bounds;
+        const pad = r + Math.abs(sx);
+        if (this.count % CHUNK === 0) {
+            b[ci * 4] = x - pad;
+            b[ci * 4 + 1] = y - pad;
+            b[ci * 4 + 2] = x + pad;
+            b[ci * 4 + 3] = y + pad;
+        }
+        else {
+            b[ci * 4] = Math.min(b[ci * 4], x - pad);
+            b[ci * 4 + 1] = Math.min(b[ci * 4 + 1], y - pad);
+            b[ci * 4 + 2] = Math.max(b[ci * 4 + 2], x + pad);
+            b[ci * 4 + 3] = Math.max(b[ci * 4 + 3], y + pad);
+        }
+        const o = this.count * IMPACT_FLOATS;
+        const d = this.data;
+        d[o] = x;
+        d[o + 1] = y;
+        d[o + 2] = r;
+        d[o + 3] = mass;
+        d[o + 4] = sx;
+        d[o + 5] = sy;
+        d[o + 6] = u;
+        d[o + 7] = v;
+        d[o + 8] = plane;
+        d[o + 9] = wear;
+        d[o + 10] = pin;
+        d[o + 11] = energy;
+        this.count++;
+    }
+}
+
+return { IMPACT_FLOATS, CHUNK, ImpactStore };
+})();
+// ---- render/shaders.js
+const __m_render_shaders = (() => {
+// GLSL for the three passes: dot accumulation, bleed blur, composite.
+// Precision-safe value noise in paper space. Positions are split into an
+// anchor (a multiple of 1/4 in) and a small local offset; with frequencies
+// divisible by 4 the anchor contributes an exact integer lattice offset, so
+// the noise is identical for every dot that samples the same paper point,
+// even far down a long page at fibre-scale frequencies.
+const PAPER_NOISE = `
+uint ihash(ivec2 c, uint s) {
+  uvec2 u = uvec2(c);
+  uint h = u.x * 0x8da6b343u ^ u.y * 0xd8163841u ^ s * 0xcb1ab31fu;
+  h ^= h >> 13; h *= 0x5bd1e995u; h ^= h >> 15;
+  return h;
+}
+float h01(ivec2 c, uint s) { return float(ihash(c, s) & 0xffffffu) / 16777215.0; }
+float pnoise(vec2 anchor, vec2 loc, vec2 freq, uint s) {
+  vec2 q = loc * freq;
+  vec2 fq = floor(q);
+  ivec2 c = ivec2(fq) + ivec2(round(anchor * freq));
+  vec2 f = q - fq;
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  float a = h01(c, s), b = h01(c + ivec2(1, 0), s);
+  float cc = h01(c + ivec2(0, 1), s), d = h01(c + ivec2(1, 1), s);
+  return mix(mix(a, b, u.x), mix(cc, d, u.x), u.y);
+}
+// Paper as a fibre network: each 1/256 in cell (~0.1 mm) seeds two short,
+// slightly bent cellulose fibres (20–45 µm wide) at random angles, biased to
+// run along the sheet. Returns the height of the paper surface, 0..1.
+float bits(uint h, uint sh) { return float((h >> sh) & 255u) / 255.0; }
+float fibres(vec2 anchor, vec2 loc) {
+  const float N = 256.0;
+  vec2 q = loc * N;
+  vec2 cq = floor(q);
+  ivec2 base = ivec2(cq) + ivec2(round(anchor * N));
+  vec2 f = q - cq;
+  float top = 0.0;
+  for (int j = -1; j <= 1; j++) {
+    for (int i = -1; i <= 1; i++) {
+      ivec2 c = base + ivec2(i, j);
+      for (uint k = 0u; k < 2u; k++) {
+        uint h1 = ihash(c, 31u + k * 2u);
+        uint h2 = ihash(c, 32u + k * 2u);
+        vec2 ctr = vec2(float(i), float(j)) + vec2(bits(h1, 0u), bits(h1, 8u));
+        float th = 1.5708 + (bits(h1, 16u) - 0.5) * 2.4;
+        vec2 dir = vec2(cos(th), sin(th));
+        float hl = 0.7 + 0.7 * bits(h1, 24u);
+        float w = 0.1 + 0.12 * bits(h2, 0u);
+        float bend = (bits(h2, 8u) - 0.5) * 0.7;
+        vec2 r = f - ctr;
+        float t = dot(r, dir);
+        float n = dot(r, vec2(-dir.y, dir.x)) - bend * t * t;
+        float tt = min(abs(t) / hl, 1.0);
+        float prof = sqrt(max(0.0, 1.0 - (n * n) / (w * w))) * (1.0 - tt * tt * tt);
+        top = max(top, prof * (0.55 + 0.45 * bits(h2, 16u)));
+      }
+    }
+  }
+  // fines and filler between the fibres
+  float fill = 0.18 + 0.22 * pnoise(anchor, loc, vec2(1024.0), 3u);
+  return max(fill, top);
+}
+`;
+const DOT_VS = `#version 300 es
+layout(location=0) in vec2 aCorner;
+layout(location=1) in vec4 aA; // x, y, radius, mass
+layout(location=2) in vec4 aB; // smearX, smearY, ribbonU, ribbonV
+layout(location=3) in vec4 aC; // plane, wear, pin, energy
+uniform vec2 uOrigin;
+uniform float uScale;
+uniform vec2 uRes;
+uniform vec4 uDetail; // paper roughness, feather length (in), ribbon halo (in), -
+out vec2 vLocal;
+flat out vec4 vA;
+flat out vec4 vB;
+flat out vec4 vC;
+flat out float vNorm;
+flat out float vW;
+void main() {
+  float px = 1.0 / uScale;
+  float R = aA.z;
+  float w = max(0.08 * R, 0.85 * px); // prefilter: keeps dot rows from beating against screen pixels
+  // room for an oval tip, fibre hairlines and the fabric halo
+  float pad = max(w, 0.16 * R + uDetail.y + 3.0 * uDetail.z);
+  vec2 hs = abs(aB.xy) * 0.5 + vec2(R + pad + px);
+  vec2 local = aCorner * hs;
+  vec2 dev = (aA.xy + local - uOrigin) * uScale;
+  vec2 clip = dev / uRes * 2.0 - 1.0;
+  gl_Position = vec4(clip.x, -clip.y, 0.0, 1.0);
+  // Ink conservation for the far-zoom blob (linear soft edge, half-width w):
+  // it must carry the same total ink as the true dot.
+  float PI = 3.14159265;
+  float L = R + w;
+  float smear = length(aB.xy);
+  float total = (R >= w ? PI * (R * R + w * w / 3.0) : PI * L * L * L / (6.0 * w)) + 2.0 * R * smear;
+  vNorm = (PI * R * R + 2.0 * R * smear) / total;
+  vW = w;
+  vLocal = local;
+  vA = aA; vB = aB; vC = aC;
+}`;
+const DOT_FS = `#version 300 es
+precision highp float;
+precision highp int;
+in vec2 vLocal;
+flat in vec4 vA;
+flat in vec4 vB;
+flat in vec4 vC;
+flat in float vNorm;
+flat in float vW;
+uniform float uScale;
+uniform vec3 uWeave; // pitch (in), angle (rad), contrast
+uniform float uK; // ink density
+uniform vec4 uDetail; // paper roughness, feather length (in), ribbon halo (in), -
+layout(location = 0) out vec4 oD; // optical depth × covered area, per plane
+layout(location = 1) out vec4 oC; // covered area, per plane
+${PAPER_NOISE}
+
+float pinHash(float pin, float salt) { return fract(sin(pin * 12.9898 + salt * 78.233) * 43758.5453); }
+
+void main() {
+  float R = vA.z;
+  float px = 1.0 / uScale;
+  float wear = vC.y;
+  float pin = vC.z;
+  float energy = max(vC.w, 0.05);
+
+  // vector from the swept pin centre (the tip moves during contact)
+  vec2 s = vB.xy * 0.5;
+  vec2 ab = 2.0 * s;
+  vec2 pa = vLocal + s;
+  float h = clamp(dot(pa, ab) / max(dot(ab, ab), 1e-14), 0.0, 1.0);
+  vec2 dv = pa - ab * h;
+  float d = length(dv);
+
+  // Ribbon fabric: plain weave, sampled where on the ribbon this pin struck.
+  // Each thread is a rounded bundle of fine filaments; the thread on top at a
+  // crossing stands highest. fab = height of the fabric face, 0..1.
+  float pitch = uWeave.x;
+  float wlod = clamp((pitch * uScale - 1.5) / 3.0, 0.0, 1.0);
+  float fab = 0.6;
+  if (wlod > 0.0) {
+    vec2 ru = vB.zw + vLocal;
+    float ca = cos(uWeave.y), sa = sin(uWeave.y);
+    vec2 q = vec2(ca * ru.x - sa * ru.y, sa * ru.x + ca * ru.y) / pitch;
+    vec2 cell = floor(q + 0.5);
+    vec2 g = q - cell; // −0.5..0.5 inside the crossing
+    float over = mod(cell.x + cell.y, 2.0);
+    // across-thread profile (rounded) and the dip where it passes under
+    float warp = sqrt(max(0.0, 1.0 - (g.x * g.x) / 0.18)) * (0.8 + 0.2 * cos(6.2831853 * g.y));
+    float weft = sqrt(max(0.0, 1.0 - (g.y * g.y) / 0.18)) * (0.8 + 0.2 * cos(6.2831853 * g.x));
+    float face = over > 0.5 ? max(warp, 0.7 * weft) : max(weft, 0.7 * warp);
+    // filaments: fine ridges along the thread on top
+    float flod = clamp(pitch * uScale / 24.0 - 0.5, 0.0, 1.0);
+    float across = over > 0.5 ? g.x : g.y;
+    float fil = 1.0 - flod * 0.22 * abs(sin(across * 31.4 + h01(ivec2(cell), 7u) * 6.28));
+    fab = mix(0.6, face * fil, wlod);
+  }
+  float inkF = mix(1.0, (0.4 + 0.75 * fab) / 0.85, uWeave.z); // ink is carried on the threads
+
+  // ---- far zoom: ink-conserving soft disc
+  float cov = clamp((R - d) / (2.0 * vW) + 0.5, 0.0, 1.0);
+  float cB = cov * vNorm;
+  float mB = vA.w * mix(1.0, inkF, wlod);
+
+  // ---- near zoom: contact model
+  float det = clamp((R * uScale - 1.5) / 3.0, 0.0, 1.0);
+  float cD = 0.0, mD = 0.0;
+  if (det > 0.0) {
+    vec2 anchor = floor(vA.xy * 4.0) / 4.0;
+    vec2 loc = vA.xy - anchor + vLocal;
+
+    // pin tip outline: slightly oval, worn pins get a flat on one side
+    float ang = pinHash(pin, 1.0) * 6.2831853;
+    float ell = 0.02 + 0.1 * wear * pinHash(pin, 2.0);
+    vec2 e = vec2(cos(ang), sin(ang));
+    vec2 q = vec2(dot(dv, e) * (1.0 + ell), dot(dv, vec2(-e.y, e.x)) * (1.0 - ell)) / R;
+    float rho = length(q);
+    float chip = 0.22 * wear * pinHash(pin, 3.0);
+    float ca2 = pinHash(pin, 4.0) * 6.2831853;
+    float sdf = max(rho - 1.0, dot(q, vec2(cos(ca2), sin(ca2))) - (1.0 - chip)) * R; // in, > 0 outside
+
+    // paper surface height from the fibre network (averaged when unresolved)
+    float plod = clamp(uScale / 1800.0 - 0.6, 0.0, 1.0);
+    float H = plod > 0.0 ? mix(0.42, fibres(anchor, loc), plod) : 0.42;
+
+    // ink wicks a short way along fibres it touches: raised fibres reach out
+    float fs = sdf - uDetail.y * smoothstep(0.6, 0.95, H) * plod;
+    float edge = clamp(0.5 - fs / px, 0.0, 1.0);
+
+    // pressure under the tip: a fresh flat pin loads its rim (flat-punch
+    // contact), a worn rounded pin loads its centre (Hertz-like dome)
+    float rr = min(rho, 0.995);
+    float pFlat = 0.6 + 0.2 * min(inversesqrt(1.0 - rr * rr), 3.0);
+    float pDome = 1.5 * sqrt(1.0 - rr * rr);
+    float P = mix(pFlat, pDome, wear);
+    // fabric squeezed around the pin carries a little pressure past its edge
+    float halo = uDetail.z > 0.0 ? 0.35 * exp(-max(sdf, 0.0) / uDetail.z) : 0.0;
+    float press = mix(halo, P, edge) * energy * (0.6 + 0.55 * fab);
+
+    // contact: the ribbon reaches high fibres first; valleys need more pressure
+    float need = uDetail.x * 1.1 * (1.0 - H);
+    float t = smoothstep(-0.05, 0.05, press - need);
+
+    cD = t;
+    // fibre tops take up a little more ink than the filler between them
+    mD = vA.w / energy * inkF * (0.5 + 0.5 * press) * (0.8 + 0.4 * H);
+  }
+
+  float c = mix(cB, cD, det);
+  if (c <= 0.0) discard;
+  float mass = mix(mB, mD, det);
+  // Two sums per pixel, so tone holds at every zoom: the share of the pixel
+  // covered by ink (C) and the area-weighted optical depth k·mass (D).
+  vec4 m = vec4(equal(vec4(floor(vC.x + 0.5)), vec4(0.0, 1.0, 2.0, 3.0)));
+  oD = m * (c * uK * mass);
+  oC = m * c;
+}`;
+const FULL_VS = `#version 300 es
+out vec2 vUv;
+void main() {
+  vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+  vUv = p;
+  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}`;
+const BLUR_FS = `#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uTex;
+uniform vec2 uDir; // one texel along the blur axis
+uniform float uSigma; // px
+out vec4 o;
+void main() {
+  vec4 acc = vec4(0.0);
+  float ws = 0.0;
+  for (int i = -6; i <= 6; i++) {
+    float fi = float(i);
+    float w = exp(-0.125 * fi * fi);
+    acc += texture(uTex, vUv + uDir * fi * uSigma * 0.5) * w;
+    ws += w;
+  }
+  o = acc / ws;
+}`;
+const COMP_FS = `#version 300 es
+precision highp float;
+precision highp int;
+in vec2 vUv;
+uniform sampler2D uAccum;
+uniform sampler2D uBlur;
+uniform sampler2D uCov;
+uniform sampler2D uBlurC;
+uniform float uBleed;
+uniform vec2 uOrigin;
+uniform float uScale;
+uniform vec2 uRes;
+uniform vec3 uPaper;
+uniform vec3 uInk;
+uniform vec3 uBg;
+uniform float uFiber;
+uniform float uAbsorb;
+uniform vec4 uRect; // paper x0, y0, x1, y1 (in)
+uniform vec3 uTractor; // strip width, sheet length, enabled
+out vec4 o;
+${PAPER_NOISE}
+
+float hash(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+float vnoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), u.x), u.y);
+}
+// paper formation + fibres; octaves fade out before they alias
+float fiber(vec2 p, float px) {
+  float v = 0.0, ws = 0.0, freq = 9.0, amp = 0.4;
+  for (int i = 0; i < 7; i++) {
+    float lod = clamp((0.45 - freq * px) / 0.2, 0.0, 1.0);
+    vec2 q = p * freq;
+    if (i >= 3) q = vec2(q.x * 1.7, q.y * 0.3); // fibres run along the paper
+    v += amp * lod * (vnoise(q + float(i) * 17.31) - 0.5);
+    ws += amp;
+    freq *= 2.2;
+    amp = i == 0 ? 0.8 : amp * 0.8;
+  }
+  return 0.5 + v / ws * 1.8;
+}
+
+// colours come in as sRGB; light is mixed in linear space and encoded on output
+vec3 toLin(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); }
+vec3 toSrgb(vec3 c) { c = clamp(c, 0.0, 1.0); return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
+
+void main() {
+  vec2 dev = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
+  vec2 p = uOrigin + dev / uScale;
+  float px = 1.0 / uScale;
+  float edge = min(min(p.x - uRect.x, uRect.z - p.x), min(p.y - uRect.y, uRect.w - p.y));
+  float inside = clamp(edge / px + 0.5, 0.0, 1.0);
+  vec3 perfTint = vec3(1.0);
+  if (uTractor.z > 0.5) {
+    float strip = uTractor.x;
+    float hy = (floor(p.y / 0.5) + 0.5) * 0.5;
+    float dx = min(abs(p.x - (uRect.x + strip * 0.5)), abs(p.x - (uRect.z - strip * 0.5)));
+    float dh = length(vec2(dx, p.y - hy));
+    inside *= clamp((dh - 0.078) / px + 0.5, 0.0, 1.0);
+    // micro-perforations: edge strips and sheet folds
+    float dash = step(0.45, fract(p.y / 0.045));
+    float lx = min(abs(p.x - (uRect.x + strip)), abs(p.x - (uRect.z - strip)));
+    float perf = clamp(1.0 - lx / max(px, 0.003), 0.0, 1.0) * dash;
+    float sy = abs(p.y - floor(p.y / uTractor.y + 0.5) * uTractor.y);
+    float dashx = step(0.45, fract(p.x / 0.045));
+    perf = max(perf, clamp(1.0 - sy / max(px, 0.003), 0.0, 1.0) * dashx * step(0.01, p.y) * step(p.y, uRect.w - 0.01));
+    perfTint = vec3(1.0 - 0.22 * perf);
+  }
+  // soft drop shadow outside the sheet
+  vec2 sp = p - vec2(0.03, 0.05);
+  vec2 dd = max(vec2(uRect.x - sp.x, sp.x - uRect.z), vec2(uRect.y - sp.y, sp.y - uRect.w));
+  float outD = length(max(vec2(max(dd.x, 0.0), max(dd.y, 0.0)), 0.0));
+  vec3 bg = toLin(uBg) * (1.0 - 0.5 * exp(-outD / 0.08));
+
+  float f = fiber(p, px);
+  float bl = clamp(uBleed * (0.6 + 0.8 * f), 0.0, 1.0);
+  vec4 D = mix(texture(uAccum, vUv), texture(uBlur, vUv), bl) * (1.0 + uAbsorb * (f - 0.5) * 2.0);
+  vec4 C = mix(texture(uCov, vUv), texture(uBlurC, vUv), bl);
+  vec4 U = min(C, vec4(1.0));
+  vec4 dens = U * (1.0 - exp(-D / max(U, vec4(1e-4))));
+  // subtractive inks; only K is used for now, C/M/Y are ready for later
+  vec3 cmy = dens.rgb;
+  float k = dens.a;
+  vec3 paper = toLin(uPaper) * (1.0 - uFiber * 0.06 * (f - 0.5) * 2.0) * toLin(perfTint);
+  float rl = clamp(uScale / 1800.0 - 0.6, 0.0, 1.0);
+  if (rl > 0.0 && inside > 0.0) {
+    vec2 anchor = floor(p * 4.0) / 4.0;
+    float H = fibres(anchor, p - anchor);
+    paper *= 1.0 - rl * uFiber * 0.16 * (0.55 - H); // fibre tops catch the light
+  }
+  // cyan absorbs red, magenta green, yellow blue
+  vec3 col = paper * (vec3(1.0) - 0.9 * cmy);
+  col *= mix(vec3(1.0), toLin(uInk), k);
+  o = vec4(toSrgb(mix(bg, col, inside)), 1.0);
+}`;
+
+return { DOT_VS, DOT_FS, FULL_VS, BLUR_FS, COMP_FS };
+})();
+// ---- render/renderer.js
+const __m_render_renderer = (() => {
+// WebGL2 paper renderer. Impacts are drawn as instanced quads whose fragment
+// shader computes analytic coverage; ink mass is summed additively into a
+// float target (RGBA = C, M, Y, K). A composite pass applies bleed, ink
+// saturation, paper fibres and colour. Any region can be re-rendered at any
+// zoom from the impact list, so there is no fixed page resolution.
+const { IMPACT_FLOATS, CHUNK } = __m_printer_impacts;
+const { DOT_VS, DOT_FS, FULL_VS, BLUR_FS, COMP_FS } = __m_render_shaders;
+function compile(gl, vs, fs) {
+    const mk = (type, src) => {
+        const sh = gl.createShader(type);
+        gl.shaderSource(sh, src);
+        gl.compileShader(sh);
+        if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS))
+            throw new Error(gl.getShaderInfoLog(sh) || 'shader error');
+        return sh;
+    };
+    const p = gl.createProgram();
+    gl.attachShader(p, mk(gl.VERTEX_SHADER, vs));
+    gl.attachShader(p, mk(gl.FRAGMENT_SHADER, fs));
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS))
+        throw new Error(gl.getProgramInfoLog(p) || 'link error');
+    return p;
+}
+class Renderer {
+    canvas;
+    gl;
+    W = 0; // device px
+    H = 0;
+    dpr = 1;
+    dotProg;
+    blurProg;
+    compProg;
+    vao;
+    instBuf;
+    instCap = 0;
+    uploaded = 0;
+    drawn = 0;
+    generation = -1;
+    accum;
+    blurA;
+    blurB;
+    blurC1;
+    blurC2;
+    lastView = '';
+    u = new Map();
+    dirty = true;
+    constructor(canvas) {
+        this.canvas = canvas;
+        const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, premultipliedAlpha: false });
+        if (!gl)
+            throw new Error('WebGL2 is not available in this browser.');
+        if (!gl.getExtension('EXT_color_buffer_float') && !gl.getExtension('EXT_color_buffer_half_float')) {
+            throw new Error('Float render targets are not supported on this GPU.');
+        }
+        this.gl = gl;
+        this.dotProg = compile(gl, DOT_VS, DOT_FS);
+        this.blurProg = compile(gl, FULL_VS, BLUR_FS);
+        this.compProg = compile(gl, FULL_VS, COMP_FS);
+        this.vao = gl.createVertexArray();
+        gl.bindVertexArray(this.vao);
+        const quad = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+        gl.enableVertexAttribArray(0);
+        gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+        this.instBuf = gl.createBuffer();
+        for (let i = 1; i <= 3; i++) {
+            gl.enableVertexAttribArray(i);
+            gl.vertexAttribDivisor(i, 1);
+        }
+        gl.bindVertexArray(null);
+    }
+    loc(p, name) {
+        const key = name + (p === this.dotProg ? 'd' : p === this.blurProg ? 'b' : 'c');
+        if (!this.u.has(key))
+            this.u.set(key, this.gl.getUniformLocation(p, name));
+        return this.u.get(key);
+    }
+    makeTex() {
+        const gl = this.gl;
+        const tex = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, this.W, this.H, 0, gl.RGBA, gl.HALF_FLOAT, null);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        return tex;
+    }
+    makeTarget(two = false) {
+        const gl = this.gl;
+        const tex = this.makeTex();
+        const fb = gl.createFramebuffer();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+        let tex2;
+        if (two) {
+            tex2 = this.makeTex();
+            gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, tex2, 0);
+            gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+        }
+        if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE)
+            throw new Error('Float framebuffer incomplete');
+        return { tex, fb, tex2 };
+    }
+    freeTarget(t) {
+        if (!t)
+            return;
+        this.gl.deleteTexture(t.tex);
+        if (t.tex2)
+            this.gl.deleteTexture(t.tex2);
+        this.gl.deleteFramebuffer(t.fb);
+    }
+    resize() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const w = Math.max(1, Math.round(this.canvas.clientWidth * dpr));
+        const h = Math.max(1, Math.round(this.canvas.clientHeight * dpr));
+        if (w === this.W && h === this.H && dpr === this.dpr)
+            return;
+        this.W = w;
+        this.H = h;
+        this.dpr = dpr;
+        this.canvas.width = w;
+        this.canvas.height = h;
+        this.freeTarget(this.accum);
+        this.freeTarget(this.blurA);
+        this.freeTarget(this.blurB);
+        this.freeTarget(this.blurC1);
+        this.freeTarget(this.blurC2);
+        this.accum = this.makeTarget(true);
+        this.blurA = this.makeTarget();
+        this.blurB = this.makeTarget();
+        this.blurC1 = this.makeTarget();
+        this.blurC2 = this.makeTarget();
+        this.dirty = true;
+    }
+    /** Force a full re-accumulation (e.g. after a context-affecting change). */
+    invalidate() {
+        this.dirty = true;
+    }
+    upload(store) {
+        const gl = this.gl;
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.instBuf);
+        const bytes = IMPACT_FLOATS * 4;
+        if (store.count > this.instCap) {
+            this.instCap = Math.max(65536, this.instCap * 2, store.count);
+            gl.bufferData(gl.ARRAY_BUFFER, this.instCap * bytes, gl.DYNAMIC_DRAW);
+            this.uploaded = 0;
+        }
+        if (store.count > this.uploaded) {
+            gl.bufferSubData(gl.ARRAY_BUFFER, this.uploaded * bytes, store.data, this.uploaded * IMPACT_FLOATS, (store.count - this.uploaded) * IMPACT_FLOATS);
+            this.uploaded = store.count;
+        }
+    }
+    origin(v) {
+        const s = v.scale * this.dpr;
+        return [v.cx - this.W / 2 / s, v.cy - this.H / 2 / s];
+    }
+    drawDots(from, to, v, p) {
+        if (to <= from)
+            return;
+        const gl = this.gl;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.accum.fb);
+        gl.viewport(0, 0, this.W, this.H);
+        gl.useProgram(this.dotProg);
+        const [ox, oy] = this.origin(v);
+        gl.uniform2f(this.loc(this.dotProg, 'uOrigin'), ox, oy);
+        gl.uniform1f(this.loc(this.dotProg, 'uScale'), v.scale * this.dpr);
+        gl.uniform2f(this.loc(this.dotProg, 'uRes'), this.W, this.H);
+        gl.uniform3f(this.loc(this.dotProg, 'uWeave'), p.weavePitchIn, p.weaveAngleRad, p.weaveContrast);
+        gl.uniform1f(this.loc(this.dotProg, 'uK'), p.inkDensity);
+        gl.uniform4f(this.loc(this.dotProg, 'uDetail'), p.roughness, p.featherIn, p.haloIn, 0);
+        gl.bindVertexArray(this.vao);
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.instBuf);
+        const stride = IMPACT_FLOATS * 4;
+        const base = from * stride;
+        gl.vertexAttribPointer(1, 4, gl.FLOAT, false, stride, base);
+        gl.vertexAttribPointer(2, 4, gl.FLOAT, false, stride, base + 16);
+        gl.vertexAttribPointer(3, 4, gl.FLOAT, false, stride, base + 32);
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.ONE, gl.ONE);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, to - from);
+        gl.disable(gl.BLEND);
+        gl.bindVertexArray(null);
+    }
+    /** Full redraw: only chunks whose bounds touch the view. */
+    drawVisible(store, v, p) {
+        const [ox, oy] = this.origin(v);
+        const s = v.scale * this.dpr;
+        const x1 = ox + this.W / s;
+        const y1 = oy + this.H / s;
+        const m = 0.02;
+        const b = store.bounds;
+        const chunks = Math.ceil(store.count / CHUNK);
+        let runStart = -1;
+        for (let c = 0; c <= chunks; c++) {
+            const vis = c < chunks && b[c * 4] < x1 + m && b[c * 4 + 2] > ox - m && b[c * 4 + 1] < y1 + m && b[c * 4 + 3] > oy - m;
+            if (vis && runStart < 0)
+                runStart = c;
+            if (!vis && runStart >= 0) {
+                this.drawDots(runStart * CHUNK, Math.min(store.count, c * CHUNK), v, p);
+                runStart = -1;
+            }
+        }
+    }
+    blur(src, dst, dx, dy, sigma) {
+        const gl = this.gl;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fb);
+        gl.viewport(0, 0, this.W, this.H);
+        gl.useProgram(this.blurProg);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, src);
+        gl.uniform1i(this.loc(this.blurProg, 'uTex'), 0);
+        gl.uniform2f(this.loc(this.blurProg, 'uDir'), dx / this.W, dy / this.H);
+        gl.uniform1f(this.loc(this.blurProg, 'uSigma'), sigma);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
+    frame(store, v, p) {
+        const gl = this.gl;
+        this.resize();
+        if (store.generation !== this.generation) {
+            this.generation = store.generation;
+            this.uploaded = 0;
+            this.drawn = 0;
+            this.dirty = true;
+        }
+        const vk = `${v.cx.toFixed(6)},${v.cy.toFixed(6)},${v.scale.toFixed(4)},${p.weavePitchIn},${p.weaveAngleRad},${p.weaveContrast},${p.inkDensity},${p.roughness},${p.featherIn},${p.haloIn}`;
+        if (vk !== this.lastView) {
+            this.lastView = vk;
+            this.dirty = true;
+        }
+        this.upload(store);
+        if (this.dirty) {
+            gl.bindFramebuffer(gl.FRAMEBUFFER, this.accum.fb);
+            gl.viewport(0, 0, this.W, this.H);
+            gl.clearColor(0, 0, 0, 0);
+            gl.clear(gl.COLOR_BUFFER_BIT);
+            this.drawn = 0;
+            this.dirty = false;
+        }
+        if (this.drawn === 0 && store.count > 0)
+            this.drawVisible(store, v, p);
+        else
+            this.drawDots(this.drawn, store.count, v, p);
+        this.drawn = store.count;
+        const sigma = p.bleedIn * v.scale * this.dpr;
+        let blurD = this.accum.tex;
+        let blurC = this.accum.tex2;
+        const bleeding = sigma >= 0.35 && p.bleed > 0;
+        if (bleeding) {
+            this.blur(this.accum.tex, this.blurA, 1, 0, sigma);
+            this.blur(this.blurA.tex, this.blurB, 0, 1, sigma);
+            this.blur(this.accum.tex2, this.blurC1, 1, 0, sigma);
+            this.blur(this.blurC1.tex, this.blurC2, 0, 1, sigma);
+            blurD = this.blurB.tex;
+            blurC = this.blurC2.tex;
+        }
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.viewport(0, 0, this.W, this.H);
+        gl.useProgram(this.compProg);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, this.accum.tex);
+        gl.uniform1i(this.loc(this.compProg, 'uAccum'), 0);
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, blurD);
+        gl.uniform1i(this.loc(this.compProg, 'uBlur'), 1);
+        gl.activeTexture(gl.TEXTURE2);
+        gl.bindTexture(gl.TEXTURE_2D, this.accum.tex2);
+        gl.uniform1i(this.loc(this.compProg, 'uCov'), 2);
+        gl.activeTexture(gl.TEXTURE3);
+        gl.bindTexture(gl.TEXTURE_2D, blurC);
+        gl.uniform1i(this.loc(this.compProg, 'uBlurC'), 3);
+        const [ox, oy] = this.origin(v);
+        const c = this.compProg;
+        gl.uniform1f(this.loc(c, 'uBleed'), bleeding ? p.bleed : 0);
+        gl.uniform2f(this.loc(c, 'uOrigin'), ox, oy);
+        gl.uniform1f(this.loc(c, 'uScale'), v.scale * this.dpr);
+        gl.uniform2f(this.loc(c, 'uRes'), this.W, this.H);
+        gl.uniform3fv(this.loc(c, 'uPaper'), p.paperColor);
+        gl.uniform3fv(this.loc(c, 'uInk'), p.ink);
+        gl.uniform3fv(this.loc(c, 'uBg'), p.bg);
+        gl.uniform1f(this.loc(c, 'uFiber'), p.fiber);
+        gl.uniform1f(this.loc(c, 'uAbsorb'), p.absorbency);
+        const g = p.paper;
+        gl.uniform4f(this.loc(c, 'uRect'), 0, 0, g.widthIn, g.sheets * g.sheetIn);
+        gl.uniform3f(this.loc(c, 'uTractor'), g.stripIn, g.sheetIn, g.tractor ? 1 : 0);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
+}
+
+return { Renderer };
+})();
+// ---- ui/panel.js
+const __m_ui_panel = (() => {
+// Tiny parameter-panel builder: collapsible sections of sliders, selects and
+// toggles bound directly to fields of the settings object.
+function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls)
+        e.className = cls;
+    if (text !== undefined)
+        e.textContent = text;
+    return e;
+}
+let uid = 0;
+const OPEN_KEY = 'dotmatrix.sections';
+class Panel {
+    root;
+    onChange;
+    refreshers = [];
+    /** open/closed state per section title; survives rebuilds and reloads */
+    openState = {};
+    /** off while the phone tab layout forces sections open, so desktop states aren't overwritten */
+    persist = true;
+    constructor(root, onChange) {
+        this.root = root;
+        this.onChange = onChange;
+        try {
+            const saved = JSON.parse(localStorage.getItem(OPEN_KEY) ?? '{}');
+            if (saved && typeof saved === 'object')
+                this.openState = saved;
+        }
+        catch { /* storage unavailable */ }
+    }
+    clear() {
+        // keep the scroll position across a rebuild (restored once it's rebuilt)
+        const top = this.root.scrollTop;
+        this.root.replaceChildren();
+        this.refreshers = [];
+        requestAnimationFrame(() => { this.root.scrollTop = top; });
+    }
+    refresh() {
+        for (const r of this.refreshers)
+            r();
+    }
+    section(title, open = false, sub) {
+        const d = el('details', 'sec');
+        d.open = this.openState[title] ?? open;
+        d.addEventListener('toggle', () => {
+            if (!this.persist)
+                return;
+            this.openState[title] = d.open;
+            try {
+                localStorage.setItem(OPEN_KEY, JSON.stringify(this.openState));
+            }
+            catch { /* storage unavailable */ }
+        });
+        const s = el('summary');
+        s.append(el('span', 'sec-t', title));
+        if (sub)
+            s.append(el('span', 'sec-s', sub));
+        d.append(s);
+        const body = el('div', 'sec-b');
+        d.append(body);
+        this.root.append(d);
+        return new Section(this, body);
+    }
+    /** @internal */
+    addRefresher(f) {
+        this.refreshers.push(f);
+    }
+}
+class Section {
+    panel;
+    body;
+    constructor(panel, body) {
+        this.panel = panel;
+        this.body = body;
+    }
+    slider(label, obj, key, o) {
+        const id = `c${++uid}`;
+        const row = el('div', 'row');
+        const lab = el('label', 'lbl', label);
+        lab.htmlFor = id;
+        const out = el('output', 'val');
+        const input = el('input');
+        input.type = 'range';
+        input.id = id;
+        const toPos = (v) => (o.log ? Math.log(v / o.min) / Math.log(o.max / o.min) : (v - o.min) / (o.max - o.min));
+        const fromPos = (p) => {
+            let v = o.log ? o.min * Math.pow(o.max / o.min, p) : o.min + p * (o.max - o.min);
+            if (o.step)
+                v = Math.round(v / o.step) * o.step;
+            return v;
+        };
+        input.min = '0';
+        input.max = '1000';
+        input.step = '1';
+        const digits = o.digits ?? (o.step && o.step >= 1 ? 0 : 2);
+        const show = () => {
+            const v = obj[key];
+            out.textContent = `${v.toFixed(digits)}${o.unit ? ' ' + o.unit : ''}`;
+        };
+        const refresh = () => {
+            input.value = String(Math.round(Math.min(1, Math.max(0, toPos(obj[key]))) * 1000));
+            show();
+        };
+        input.addEventListener('input', () => {
+            obj[key] = fromPos(Number(input.value) / 1000);
+            show();
+            this.panel.onChange(o.kind ?? 'physics', key);
+        });
+        // double-click the value to type an exact number
+        out.title = 'Double-click to type a value';
+        out.addEventListener('dblclick', () => {
+            const ed = el('input', 'val-ed');
+            ed.type = 'number';
+            ed.value = String(obj[key]);
+            ed.step = 'any';
+            out.replaceWith(ed);
+            ed.focus();
+            ed.select();
+            const done = (commit) => {
+                if (commit && ed.value !== '' && isFinite(Number(ed.value))) {
+                    obj[key] = Number(ed.value);
+                    this.panel.onChange(o.kind ?? 'physics', key);
+                }
+                ed.replaceWith(out);
+                refresh();
+            };
+            ed.addEventListener('keydown', e => {
+                if (e.key === 'Enter')
+                    done(true);
+                if (e.key === 'Escape')
+                    done(false);
+            });
+            ed.addEventListener('blur', () => done(true), { once: true });
+        });
+        row.append(lab, out, input);
+        if (o.hint)
+            row.append(el('div', 'hint', o.hint));
+        this.body.append(row);
+        this.panel.addRefresher(refresh);
+        refresh();
+        return input;
+    }
+    select(label, obj, key, options, kind = 'physics') {
+        const id = `c${++uid}`;
+        const row = el('div', 'row row-sel');
+        const lab = el('label', 'lbl', label);
+        lab.htmlFor = id;
+        const sel = el('select');
+        sel.id = id;
+        for (const [v, t] of options) {
+            const opt = el('option', undefined, t);
+            opt.value = String(v);
+            sel.append(opt);
+        }
+        const refresh = () => { sel.value = String(obj[key]); };
+        sel.addEventListener('change', () => {
+            const raw = sel.value;
+            obj[key] = typeof options[0][0] === 'number' ? Number(raw) : raw;
+            this.panel.onChange(kind, key);
+        });
+        row.append(lab, sel);
+        this.body.append(row);
+        this.panel.addRefresher(refresh);
+        refresh();
+        return sel;
+    }
+    toggle(label, obj, key, kind = 'physics') {
+        const id = `c${++uid}`;
+        const row = el('div', 'row row-tog');
+        const input = el('input');
+        input.type = 'checkbox';
+        input.id = id;
+        const lab = el('label', 'lbl', label);
+        lab.htmlFor = id;
+        const refresh = () => { input.checked = Boolean(obj[key]); };
+        input.addEventListener('change', () => {
+            obj[key] = input.checked;
+            this.panel.onChange(kind, key);
+        });
+        // rocker switch: the real checkbox sits invisibly over the drawn switch
+        const sw = el('span', 'sw');
+        const ui = el('span', 'sw-ui');
+        ui.setAttribute('aria-hidden', 'true');
+        ui.append(el('span', 'r-o', 'O'), el('span', 'r-i', 'I'));
+        sw.append(input, ui);
+        row.append(sw, lab);
+        this.body.append(row);
+        this.panel.addRefresher(refresh);
+        refresh();
+        return input;
+    }
+    /** A collapsed sub-group inside a section, for finer or rarely used settings. */
+    group(title) {
+        const d = el('details', 'sub');
+        const sm = el('summary', undefined, title);
+        const body = el('div', 'sub-b');
+        d.append(sm, body);
+        this.body.append(d);
+        return new Section(this.panel, body);
+    }
+    note(text = '', cls = 'note') {
+        const n = el('p', cls, text);
+        this.body.append(n);
+        return n;
+    }
+    append(node) {
+        this.body.append(node);
+    }
+}
+
+return { el, Panel, Section };
+})();
+// ---- audio/sound.js
+const __m_audio_sound = (() => {
+// Printer sound, synthesised from the simulation itself.
+//
+// Every frame the app hands over what happened in the slice of simulated time
+// it just ran: the pin impacts (time, energy, pin) and how far the carriage and
+// paper moved. That slice is rendered into a chunk of audio whose length is the
+// wall-clock time it represents at the current playback speed, and chunks are
+// queued back to back on the audio clock.
+//
+//  - impacts: each strike is a short click (damped resonances of the head body,
+//    armature and platen plus a contact transient), scaled by impact energy.
+//    The column rate turns runs of clicks into the familiar dot-matrix buzz.
+//  - carriage: a stepper whine whose pitch is the motor's step rate, i.e. the
+//    head's real speed × steps per inch, plus a little belt/bearing rumble.
+//  - feed: the paper stepper's buzz while the paper advances.
+//
+// Event timing is mapped from sim time to wall time, so slowing playback
+// spreads the clicks out (and lowers the buzz) while each click keeps its
+// physical timbre.
+const KERNEL_VARIANTS = 6;
+const TAIL_S = 0.012;
+function makeKernels(fs, pitch = 1) {
+    const len = Math.round(0.009 * fs);
+    const out = [];
+    let seed = 12345;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    for (let v = 0; v < KERNEL_VARIANTS; v++) {
+        const k = new Float32Array(len);
+        // modes: [freq Hz, decay ms, amplitude]; slightly detuned per pin
+        const det = (1 + (rnd() - 0.5) * 0.06) * pitch;
+        const modes = [
+            [820 * det, 3.2, 0.55], // platen / paper ring
+            [2150 * det, 2.0, 1.0], // head body
+            [3400 * det, 1.3, 0.7], // armature
+            [5200 * det, 0.8, 0.45],
+            [7900 * det, 0.45, 0.3], // wire tip
+        ];
+        const phases = modes.map(() => rnd() * Math.PI * 2);
+        for (let n = 0; n < len; n++) {
+            const t = n / fs;
+            let s = 0;
+            for (let m = 0; m < modes.length; m++) {
+                const [f, d, a] = modes[m];
+                s += a * Math.exp(-t / (d / 1000)) * Math.sin(2 * Math.PI * f * t + phases[m]);
+            }
+            // contact transient: a burst of noise over the first fraction of a millisecond
+            s += (rnd() * 2 - 1) * 1.3 * Math.exp(-t / 0.00018);
+            // soft attack so the click doesn't start with a discontinuity
+            const attack = Math.min(1, n / (0.00008 * fs));
+            k[n] = s * attack;
+        }
+        out.push(k);
+    }
+    return out;
+}
+class PrinterSound {
+    mix;
+    enabled = false;
+    ctx = null;
+    master = null;
+    kernels = [];
+    fs = 48000;
+    next = 0;
+    tail = new Float32Array(0);
+    motorPhase = 0;
+    feedPhase = 0;
+    lastMotorF = 0;
+    lastFeedF = 0;
+    rumble = 0;
+    noise = 22222;
+    // printer character: carriage/feed steps per inch and click pitch (from the printer preset)
+    carriageSteps = 120;
+    feedSteps = 216;
+    clickPitch = 1;
+    constructor(mix) {
+        this.mix = mix;
+    }
+    /** Must be called from a user gesture the first time (browser autoplay rules). */
+    async enable() {
+        try {
+            if (!this.ctx) {
+                const AC = window.AudioContext || window.webkitAudioContext;
+                if (!AC)
+                    return false;
+                this.ctx = new AC({ latencyHint: 'interactive' });
+                this.fs = this.ctx.sampleRate;
+                this.kernels = makeKernels(this.fs, this.clickPitch);
+                const comp = this.ctx.createDynamicsCompressor();
+                comp.threshold.value = -14;
+                comp.knee.value = 10;
+                comp.ratio.value = 4;
+                comp.attack.value = 0.002;
+                comp.release.value = 0.12;
+                // a gentle top cut: the printer is heard through its plastic lid
+                const lid = this.ctx.createBiquadFilter();
+                lid.type = 'lowpass';
+                lid.frequency.value = 9000;
+                lid.Q.value = 0.5;
+                this.master = this.ctx.createGain();
+                this.master.gain.value = this.mix.volume;
+                this.master.connect(lid);
+                lid.connect(comp);
+                comp.connect(this.ctx.destination);
+                this.tail = new Float32Array(Math.round(TAIL_S * this.fs));
+            }
+            await this.ctx.resume();
+            this.enabled = true;
+            this.next = 0;
+            return true;
+        }
+        catch {
+            return false;
+        }
+    }
+    disable() {
+        this.enabled = false;
+        void this.ctx?.suspend();
+        this.tail.fill(0);
+    }
+    /** Switch printer character; rebuilds the click if its pitch changed. */
+    setPrinter(p) {
+        this.carriageSteps = p.carriageSteps;
+        this.feedSteps = p.feedSteps;
+        if (p.click !== this.clickPitch) {
+            this.clickPitch = p.click;
+            if (this.ctx)
+                this.kernels = makeKernels(this.fs, this.clickPitch);
+        }
+    }
+    setMix(mix) {
+        this.mix = mix;
+        if (this.master && this.ctx)
+            this.master.gain.setTargetAtTime(mix.volume, this.ctx.currentTime, 0.03);
+    }
+    /** Forget timing state (after a pause, a reprint or a speed jump). */
+    resync() {
+        this.next = 0;
+        this.lastMotorF = 0;
+        this.lastFeedF = 0;
+    }
+    rand() {
+        this.noise = (this.noise * 16807) % 2147483647;
+        return this.noise / 2147483647 * 2 - 1;
+    }
+    push(sl) {
+        const ctx = this.ctx;
+        if (!this.enabled || !ctx || !this.master || ctx.state !== 'running')
+            return;
+        if (!(sl.wall > 0) || !isFinite(sl.wall) || !(sl.t1 > sl.t0))
+            return;
+        const fs = this.fs;
+        const N = Math.min(Math.round(Math.min(sl.wall, 0.25) * fs), Math.round(0.25 * fs));
+        if (N < 1)
+            return;
+        const T = this.tail.length;
+        const buf = new Float32Array(N + T);
+        buf.set(this.tail.subarray(0, Math.min(T, N + T)));
+        // impacts → clicks, placed by mapping sim time onto the chunk
+        const pinGain = 0.05 * this.mix.pins;
+        if (pinGain > 0) {
+            const ev = sl.events;
+            const span = sl.t1 - sl.t0;
+            for (let i = 0; i < ev.length; i += 3) {
+                const pos = Math.floor(((ev[i] - sl.t0) / span) * N);
+                if (pos < 0 || pos >= N)
+                    continue;
+                const k = this.kernels[ev[i + 2] % KERNEL_VARIANTS];
+                const g = pinGain * Math.min(1.8, ev[i + 1]);
+                const lim = Math.min(k.length, buf.length - pos);
+                for (let j = 0; j < lim; j++)
+                    buf[pos + j] += k[j] * g;
+            }
+        }
+        // motors: step rate in sim time × playback speed = pitch heard
+        const simDur = sl.t1 - sl.t0;
+        const vCar = sl.carriageIn / simDur; // in/s, sim time
+        const fCar = vCar * this.carriageSteps * sl.speed;
+        const vFeed = sl.feedIn / simDur;
+        const fFeed = vFeed * this.feedSteps * sl.speed;
+        const nyq = fs / 2;
+        const fade = (f) => (f < 30 ? f / 30 : f > nyq * 0.6 ? Math.max(0, 1 - (f - nyq * 0.6) / (nyq * 0.3)) : 1);
+        const mGain = 0.05 * this.mix.motor;
+        const fGain = 0.06 * this.mix.feed;
+        const f0c = this.lastMotorF || fCar;
+        const f0f = this.lastFeedF || fFeed;
+        if ((mGain > 0 && (fCar > 1 || f0c > 1)) || (fGain > 0 && (fFeed > 1 || f0f > 1))) {
+            for (let n = 0; n < N; n++) {
+                const a = n / N;
+                const fc = f0c + (fCar - f0c) * a;
+                if (mGain > 0 && fc > 1) {
+                    this.motorPhase = (this.motorPhase + fc / fs) % 1;
+                    const p = this.motorPhase * 2 * Math.PI;
+                    // stepper: a buzzy fundamental with odd/even harmonics from the step current
+                    const tone = Math.sin(p) * 0.55 + Math.sin(2 * p) * 0.3 + Math.sin(3 * p) * 0.18 + Math.sin(5 * p) * 0.08;
+                    // belt and bearings: low rumble that grows with speed
+                    this.rumble += (this.rand() - this.rumble) * 0.02;
+                    const lvl = Math.min(1, fc / (this.carriageSteps * 12));
+                    buf[n] += mGain * lvl * (tone * fade(fc) + this.rumble * 2.2);
+                }
+                const ff = f0f + (fFeed - f0f) * a;
+                if (fGain > 0 && ff > 1) {
+                    this.feedPhase = (this.feedPhase + ff / fs) % 1;
+                    // feed stepper: sharper, ratchety pulses
+                    const ph = this.feedPhase;
+                    const pulse = ph < 0.12 ? Math.sin((ph / 0.12) * Math.PI) : 0;
+                    buf[n] += fGain * fade(ff) * (pulse * 0.9 + this.rand() * 0.12);
+                }
+            }
+        }
+        this.lastMotorF = fCar;
+        this.lastFeedF = fFeed;
+        // queue it on the audio clock, contiguous with the previous chunk
+        const now = ctx.currentTime;
+        if (this.next < now + 0.02 || this.next > now + 0.4)
+            this.next = now + 0.07;
+        const ab = ctx.createBuffer(1, N, fs);
+        ab.copyToChannel(buf.subarray(0, N), 0);
+        const src = ctx.createBufferSource();
+        src.buffer = ab;
+        src.connect(this.master);
+        src.start(this.next);
+        this.next += N / fs;
+        this.tail = buf.slice(N, N + T);
+    }
+}
+
+return { makeKernels, PrinterSound };
+})();
+// ---- main.js
+const __m_main = (() => {
+// App wiring: settings → document → driver → printer sim → renderer, plus
+// the transport (speed slider), view controls and parameter panel.
+const { defaultSettings, applyPreset, matchesPreset, PRINTERS, HEADS, SAMPLE_TEXT, CHARSET_TEXT, IMAGE_CAPTION, MM } = __m_config;
+const { builtinImages } = __m_source_images;
+const { DITHERS } = __m_driver_dither;
+const { SourceDocument, FONTS } = __m_source_document;
+const { drive } = __m_driver_driver;
+const { PrinterSim } = __m_printer_printer;
+const { ImpactStore } = __m_printer_impacts;
+const { Renderer } = __m_render_renderer;
+const { Panel, el } = __m_ui_panel;
+const { PrinterSound } = __m_audio_sound;
+const $ = (id) => document.getElementById(id);
+const INKS = {
+    black: [0.1, 0.1, 0.13],
+    violet: [0.24, 0.17, 0.34],
+    blue: [0.13, 0.2, 0.46],
+    red: [0.62, 0.13, 0.11],
+};
+const PAPER_COLOR = [0.972, 0.966, 0.943];
+const s = defaultSettings('9pin');
+const store = new ImpactStore();
+let doc = null;
+let sim = null;
+let simSettings = s;
+let running = true;
+let finishing = false;
+let speed = 1;
+let maxSpeed = false;
+const view = { cx: 4.75, cy: 3, scale: 60 };
+const stage = $('stage');
+const glCanvas = $('gl');
+let renderer = null;
+try {
+    renderer = new Renderer(glCanvas);
+}
+catch (e) {
+    const msg = $('glerr');
+    msg.hidden = false;
+    msg.textContent = `Can't start the paper renderer: ${e.message}`;
+}
+const images = { ...builtinImages(), upload: null };
+// ---------- helpers ----------
+function colPeriodMs() {
+    return 1000 / (s.printer.hDpi * s.carriage.speed);
+}
+function needsSplit() {
+    const r = s.printer.adjacentRule;
+    return r === 'split' || (r === 'auto' && colPeriodMs() < s.pins.recoveryMs);
+}
+/** Nominal printed dot area ÷ dot cell area: how much each dot overflows its cell. */
+function dotGain() {
+    const g = HEADS[s.printer.model];
+    const r = ((s.head.pinDiameterMm * MM) / 2) * (0.9 + 0.22 * Math.min(s.pins.force, 1.6));
+    return (Math.PI * r * r) / (g.pitchIn / s.printer.hDpi);
+}
+function driverOpts() {
+    const g = HEADS[s.printer.model];
+    const im = s.image;
+    return {
+        hDpi: s.printer.hDpi, pins: g.pinsUsed, pitchIn: g.pitchIn, feedUnitIn: g.feedUnitIn, threshold: s.printer.threshold, split: needsSplit(),
+        image: {
+            dither: im.dither, serpentine: im.serpentine, lpi: im.lpi, angleDeg: im.angle,
+            brightness: im.brightness, contrast: im.contrast, gamma: im.gamma, linearize: im.linearize,
+            dotGain: im.dotGain ? dotGain() : 0, seed: s.seed,
+        },
+    };
+}
+let bg = [0.45, 0.44, 0.41];
+let accent = '#2fbf4a';
+function readTheme() {
+    const cs = getComputedStyle(stage);
+    const m = cs.backgroundColor.match(/[\d.]+/g);
+    if (m)
+        bg = [Number(m[0]) / 255, Number(m[1]) / 255, Number(m[2]) / 255];
+    accent = getComputedStyle(document.documentElement).getPropertyValue('--led').trim() || accent;
+}
+function renderParams() {
+    return {
+        inkDensity: s.paper.inkDensity,
+        bleedIn: s.paper.bleedMm * MM,
+        bleed: s.paper.bleed,
+        fiber: s.paper.fiber,
+        absorbency: s.paper.absorbency,
+        weavePitchIn: s.ribbon.weavePitchMm * MM,
+        weaveAngleRad: (s.ribbon.weaveAngle * Math.PI) / 180,
+        weaveContrast: s.ribbon.weaveContrast,
+        roughness: s.paper.roughness,
+        featherIn: s.paper.featherMm * MM,
+        haloIn: s.ribbon.haloMm * MM,
+        ink: INKS[s.paper.ink] ?? INKS.black,
+        paperColor: PAPER_COLOR,
+        bg,
+        paper: doc ? doc.paper : { widthIn: 9.5, sheetIn: 11, tractor: true, stripIn: 0.5, sheets: 1 },
+    };
+}
+// ---------- job control ----------
+let jobToken = 0;
+let docGen = 0;
+async function reprint(rebuildDoc) {
+    const token = ++jobToken;
+    if (rebuildDoc || !doc) {
+        const d = await SourceDocument.create(s, images);
+        if (token !== jobToken)
+            return;
+        doc = d;
+        docGen++;
+    }
+    simSettings = structuredClone(s);
+    store.clear();
+    sim = new PrinterSim(simSettings, drive(doc, driverOpts()), store);
+    sim.audioLog = [];
+    sound.resync();
+    running = true;
+    finishing = false;
+    updateTransport();
+    updateNotes();
+}
+let timer = 0;
+function onChange(kind, key) {
+    if (kind === 'model') {
+        sound.setPrinter(PRINTERS[s.printer.base].sound);
+        buildPanel();
+    }
+    if (kind !== 'model')
+        syncPresetName();
+    if (kind === 'doc')
+        syncDocPreset();
+    updateNotes();
+    if (kind === 'render') {
+        sound.setMix({ ...s.sound });
+        return;
+    } // composite or sound only: applies instantly, no reprint
+    clearTimeout(timer);
+    const rebuild = kind === 'doc' || key === 'type';
+    timer = window.setTimeout(() => void reprint(rebuild), kind === 'doc' ? 350 : 160);
+}
+// ---------- transport ----------
+const speedInput = $('speed');
+const speedOut = $('speedOut');
+// Useful playback rates on a 1-2-5 scale. At 0.05× a 7-inch line takes ~15 s, slow enough to
+// watch dots land; finer than that, Step is the better tool. Max runs as fast as the machine allows.
+const SPEEDS = [0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, Infinity];
+const SPEED_DEFAULT = SPEEDS.indexOf(1);
+function readSpeed() {
+    const i = Math.min(SPEEDS.length - 1, Math.max(0, Math.round(Number(speedInput.value))));
+    speed = SPEEDS[i];
+    maxSpeed = !isFinite(speed);
+    speedOut.textContent = maxSpeed ? 'Max' : `${speed}×`;
+    speedInput.setAttribute('aria-valuetext', maxSpeed ? 'Maximum speed' : `${speed} times real time`);
+}
+const SPEED_KEY = 'dotmatrix.speed2';
+speedInput.addEventListener('input', () => {
+    readSpeed();
+    try {
+        localStorage.setItem(SPEED_KEY, speedInput.value);
+    }
+    catch { /* storage unavailable */ }
+});
+// restore the last speed, else real time
+let savedSpeed = null;
+try {
+    savedSpeed = localStorage.getItem(SPEED_KEY);
+}
+catch { /* storage unavailable */ }
+const savedIdx = savedSpeed === null ? NaN : Number(savedSpeed);
+speedInput.value = String(Number.isInteger(savedIdx) && savedIdx >= 0 && savedIdx < SPEEDS.length ? savedIdx : SPEED_DEFAULT);
+readSpeed();
+const ICON_PLAY = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 4v12l10-6z"/></svg>';
+const ICON_PAUSE = '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="5" y="4" width="3.4" height="12" rx=".8"/><rect x="11.6" y="4" width="3.4" height="12" rx=".8"/></svg>';
+const tpPlay = $('tpPlay');
+function updateTransport() {
+    const done = !sim || sim.done;
+    const playing = running && !done;
+    tpPlay.innerHTML = playing ? ICON_PAUSE : ICON_PLAY;
+    const label = playing ? 'Pause' : done ? 'Print again' : 'Resume';
+    tpPlay.setAttribute('aria-label', label);
+    tpPlay.title = `${label} (Space)`;
+    $('tpStep').disabled = done;
+    $('tpFinish').disabled = done;
+    const state = !sim ? 'idle' : done ? 'done' : playing ? (finishing ? 'finishing' : 'printing') : 'paused';
+    $('tpState').dataset.s = state === 'finishing' ? 'printing' : state;
+    tpPlay.dataset.s = state === 'finishing' ? 'printing' : state;
+}
+function togglePlay() {
+    if (!sim || sim.done) {
+        void reprint(false);
+        return;
+    }
+    running = !running;
+    updateTransport();
+}
+updateTransport();
+$('tpAgain').addEventListener('click', () => void reprint(true));
+tpPlay.addEventListener('click', togglePlay);
+$('tpStep').addEventListener('click', () => {
+    if (!sim || sim.done)
+        return;
+    running = false;
+    const before = sliceStart(sim);
+    sim.advanceTo(sim.nextEventTime());
+    // a step is played back as a short, real-time click
+    pushSound(sim, before, 0.03);
+    updateTransport();
+});
+$('tpFinish').addEventListener('click', () => {
+    finishing = true;
+    running = true;
+    updateTransport();
+});
+window.addEventListener('keydown', e => {
+    const t = e.target;
+    if (t && /INPUT|TEXTAREA|SELECT/.test(t.tagName))
+        return;
+    if (e.code === 'Space') {
+        e.preventDefault();
+        togglePlay();
+    }
+});
+// ---------- view ----------
+function paperW() {
+    return doc ? doc.paper.widthIn : 9.5;
+}
+/**
+ * Fit the paper's width to the stage. Keeps the part of the page that was in
+ * the middle of the view (or shows the top of the sheet on first load), and
+ * never scrolls above the top edge of the paper.
+ */
+function fitWidth(keepY = true) {
+    const scale = Math.max(10, stage.clientWidth / (paperW() + 0.8));
+    const halfH = stage.clientHeight / 2 / scale;
+    const top = halfH - 0.3; // centre that puts the sheet's top edge just below the view's top
+    view.scale = scale;
+    view.cx = paperW() / 2;
+    view.cy = keepY ? Math.max(top, view.cy) : top;
+}
+// Clicking the zoom readout resets the zoom; it's marked once the view is zoomed
+let zoomed = false;
+const resetBtn = $('zoomBtn');
+function setZoomed(on) {
+    zoomed = on;
+    resetBtn.classList.toggle('zoomed', on);
+    resetBtn.title = on ? 'Reset zoom' : 'Zoom level';
+}
+resetBtn.addEventListener('click', () => {
+    fitWidth(true);
+    setZoomed(false);
+});
+// while not zoomed, keep the paper fitted when the stage changes size
+new ResizeObserver(() => { if (!zoomed && doc)
+    fitWidth(true); }).observe(stage);
+/** True for anything that is a control rather than the paper itself. */
+function onControl(t) {
+    return t instanceof Element && !!t.closest('button, input, select, label, .tp, .viewkeys, .cam');
+}
+function zoomAt(mx, my, factor) {
+    const ns = Math.min(40000, Math.max(8, view.scale * factor));
+    const W = stage.clientWidth;
+    const H = stage.clientHeight;
+    const px = view.cx + (mx - W / 2) / view.scale;
+    const py = view.cy + (my - H / 2) / view.scale;
+    if (ns !== view.scale)
+        setZoomed(true);
+    view.scale = ns;
+    view.cx = px - (mx - W / 2) / ns;
+    view.cy = py - (my - H / 2) / ns;
+}
+stage.addEventListener('wheel', e => {
+    if (onControl(e.target))
+        return;
+    e.preventDefault();
+    const r = stage.getBoundingClientRect();
+    // Trackpad pinches arrive as ctrl+wheel with small deltas: give them a much
+    // higher gain so the page tracks the fingers. Mouse wheels: ~15% per notch.
+    const k = e.ctrlKey ? 0.012 : e.deltaMode === 1 ? 0.05 : 0.0016;
+    const dy = Math.max(-200, Math.min(200, e.deltaY));
+    zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-dy * k));
+}, { passive: false });
+// Safari reports trackpad pinches as gesture events with a running scale
+let gestureScale = 1;
+stage.addEventListener('gesturestart', e => {
+    e.preventDefault();
+    gestureScale = e.scale || 1;
+});
+stage.addEventListener('gesturechange', e => {
+    e.preventDefault();
+    const g = e;
+    const r = stage.getBoundingClientRect();
+    zoomAt(g.clientX - r.left, g.clientY - r.top, g.scale / gestureScale);
+    gestureScale = g.scale;
+});
+stage.addEventListener('gestureend', e => e.preventDefault());
+const pointers = new Map();
+// two-finger gesture: zooms by the change in finger spread and pans by the midpoint's movement
+let pinch = null;
+function pinchState() {
+    const [a, b] = [...pointers.values()];
+    return { d: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
+}
+stage.addEventListener('pointerdown', e => {
+    // controls floating over the paper (transport, view keys) get their own input
+    if (onControl(e.target))
+        return;
+    stage.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    pinch = pointers.size === 2 ? pinchState() : null;
+});
+stage.addEventListener('pointermove', e => {
+    const p = pointers.get(e.pointerId);
+    if (!p)
+        return;
+    if (pointers.size === 1) {
+        view.cx -= (e.clientX - p.x) / view.scale;
+        view.cy -= (e.clientY - p.y) / view.scale;
+    }
+    p.x = e.clientX;
+    p.y = e.clientY;
+    if (pointers.size === 2 && pinch) {
+        const r = stage.getBoundingClientRect();
+        const now = pinchState();
+        view.cx -= (now.mx - pinch.mx) / view.scale;
+        view.cy -= (now.my - pinch.my) / view.scale;
+        if (pinch.d > 0 && now.d > 0)
+            zoomAt(now.mx - r.left, now.my - r.top, now.d / pinch.d);
+        pinch = now;
+    }
+});
+const endPointer = (e) => {
+    pointers.delete(e.pointerId);
+    // lifting one finger of a pinch hands over to a one-finger pan from where that finger is
+    pinch = pointers.size === 2 ? pinchState() : null;
+};
+stage.addEventListener('pointerup', endPointer);
+stage.addEventListener('pointercancel', endPointer);
+// ---------- original (source) view ----------
+const srcCanvas = $('src');
+const srcCtx = srcCanvas.getContext('2d');
+let srcKey = '';
+// "Original" key latches the source view on; holding O peeks at it
+let latched = false;
+let peek = false;
+let showOriginal = false;
+const origBtn = $('origBtn');
+function applyOriginal() {
+    const show = latched || peek;
+    if (show && !showOriginal)
+        srcKey = '';
+    showOriginal = show;
+    srcCanvas.hidden = !show;
+    origBtn.setAttribute('aria-pressed', String(show));
+}
+origBtn.addEventListener('click', () => {
+    latched = !latched;
+    applyOriginal();
+});
+window.addEventListener('keydown', e => {
+    const t = e.target;
+    if (t && /INPUT|TEXTAREA|SELECT/.test(t.tagName))
+        return;
+    if ((e.key === 'o' || e.key === 'O') && !e.repeat) {
+        peek = true;
+        applyOriginal();
+    }
+});
+window.addEventListener('keyup', e => {
+    if (e.key === 'o' || e.key === 'O') {
+        peek = false;
+        applyOriginal();
+    }
+});
+window.addEventListener('blur', () => { if (peek) {
+    peek = false;
+    applyOriginal();
+} });
+applyOriginal();
+/** Draw the source document at the current view, on the same paper. */
+function drawOriginal() {
+    if (!showOriginal || !doc)
+        return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const W = Math.max(1, Math.round(stage.clientWidth * dpr));
+    const H = Math.max(1, Math.round(stage.clientHeight * dpr));
+    const key = `${W},${H},${view.cx},${view.cy},${view.scale},${docGen},${bg.join()}`;
+    if (key === srcKey)
+        return;
+    srcKey = key;
+    if (srcCanvas.width !== W || srcCanvas.height !== H) {
+        srcCanvas.width = W;
+        srcCanvas.height = H;
+    }
+    const ctx = srcCtx;
+    const sc = view.scale * dpr;
+    const ox = view.cx - W / 2 / sc;
+    const oy = view.cy - H / 2 / sc;
+    const X = (x) => (x - ox) * sc;
+    const Y = (y) => (y - oy) * sc;
+    const desk = getComputedStyle(stage).backgroundColor;
+    const g = doc.paper;
+    const len = g.sheets * g.sheetIn;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = desk;
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = `rgb(${PAPER_COLOR.map(v => Math.round(v * 255)).join(',')})`;
+    ctx.fillRect(X(0), Y(0), g.widthIn * sc, len * sc);
+    if (g.tractor) {
+        ctx.fillStyle = desk;
+        const y0 = Math.max(0, Math.floor(oy / 0.5));
+        const y1 = Math.min(len / 0.5, Math.ceil((oy + H / sc) / 0.5));
+        for (let k = y0; k < y1; k++) {
+            for (const hx of [g.stripIn / 2, g.widthIn - g.stripIn / 2]) {
+                ctx.beginPath();
+                ctx.arc(X(hx), Y((k + 0.5) * 0.5), 0.078 * sc, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+        ctx.strokeStyle = 'rgba(0,0,0,0.18)';
+        ctx.lineWidth = Math.max(1, 0.004 * sc);
+        ctx.setLineDash([0.025 * sc, 0.02 * sc]);
+        ctx.beginPath();
+        for (const lx of [g.stripIn, g.widthIn - g.stripIn]) {
+            ctx.moveTo(X(lx), Y(0));
+            ctx.lineTo(X(lx), Y(len));
+        }
+        for (let k = 1; k < g.sheets; k++) {
+            ctx.moveTo(X(0), Y(k * g.sheetIn));
+            ctx.lineTo(X(g.widthIn), Y(k * g.sheetIn));
+        }
+        ctx.stroke();
+        ctx.setLineDash([]);
+    }
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(X(0), Y(0), g.widthIn * sc, len * sc);
+    ctx.clip();
+    doc.paint(ctx, ox, oy, W, H, sc);
+    ctx.restore();
+}
+// ---------- images ----------
+/** Copy any picture into a ≤1600 px canvas on white and make it the document image. */
+function useImage(src, sw, sh, mirror = false) {
+    const k = Math.min(1, 1600 / Math.max(sw, sh));
+    const w = Math.max(1, Math.round(sw * k));
+    const h = Math.max(1, Math.round(sh * k));
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#fff'; // transparent areas print as paper
+    ctx.fillRect(0, 0, w, h);
+    if (mirror)
+        ctx.setTransform(-1, 0, 0, 1, w, 0);
+    ctx.drawImage(src, 0, 0, w, h);
+    images.upload = c;
+    s.image.source = 'upload';
+    if (s.doc.pattern !== 'sampler')
+        s.doc.pattern = 'none';
+    panel.refresh();
+    onChange('doc', 'source');
+}
+async function loadUpload(file) {
+    try {
+        const bmp = await createImageBitmap(file);
+        useImage(bmp, bmp.width, bmp.height);
+        bmp.close();
+    }
+    catch {
+        if (docNote)
+            docNote.textContent = "That file couldn't be read as an image.";
+    }
+}
+// ---------- webcam ----------
+const cam = $('cam');
+const camVideo = $('camVideo');
+const camMsg = $('camMsg');
+const camShot = $('camShot');
+const camMirror = $('camMirror');
+let camStream = null;
+function stopCamera() {
+    camStream?.getTracks().forEach(t => t.stop());
+    camStream = null;
+    camVideo.srcObject = null;
+}
+function closeCamera() {
+    stopCamera();
+    cam.hidden = true;
+}
+async function openCamera() {
+    cam.hidden = false;
+    camShot.disabled = true;
+    camVideo.hidden = true;
+    camMsg.textContent = 'Starting the camera…';
+    if (!navigator.mediaDevices?.getUserMedia) {
+        camMsg.textContent = "This page can't use a camera here. Open dotmatrix.html locally in your browser (or run it with npm run dev) to take a photo.";
+        return;
+    }
+    try {
+        camStream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 960 } }, audio: false });
+        if (cam.hidden) {
+            stopCamera();
+            return;
+        } // closed while waiting
+        camVideo.srcObject = camStream;
+        await camVideo.play();
+        camVideo.hidden = false;
+        camMsg.textContent = '';
+        camShot.disabled = false;
+    }
+    catch (e) {
+        const name = e.name;
+        camMsg.textContent = name === 'NotAllowedError' || name === 'SecurityError'
+            ? "Camera access was blocked. Allow the camera for this page in your browser, or open dotmatrix.html locally."
+            : name === 'NotFoundError' || name === 'OverconstrainedError'
+                ? 'No camera was found.'
+                : "The camera couldn't be started. It may be in use by another app.";
+    }
+}
+function syncMirror() {
+    camVideo.classList.toggle('mirror', camMirror.checked);
+}
+camMirror.addEventListener('change', syncMirror);
+syncMirror();
+camShot.addEventListener('click', () => {
+    if (!camVideo.videoWidth)
+        return;
+    useImage(camVideo, camVideo.videoWidth, camVideo.videoHeight, camMirror.checked);
+    closeCamera();
+});
+$('camClose').addEventListener('click', closeCamera);
+cam.addEventListener('click', e => { if (e.target === cam)
+    closeCamera(); });
+window.addEventListener('keydown', e => { if (e.key === 'Escape' && !cam.hidden)
+    closeCamera(); });
+stage.addEventListener('dragover', e => {
+    e.preventDefault();
+    stage.classList.add('drop');
+});
+stage.addEventListener('dragleave', () => stage.classList.remove('drop'));
+stage.addEventListener('drop', e => {
+    e.preventDefault();
+    stage.classList.remove('drop');
+    const f = [...(e.dataTransfer?.files ?? [])].find(x => x.type.startsWith('image/'));
+    if (f)
+        void loadUpload(f);
+});
+// ---------- panel ----------
+const panel = new Panel($('panel'), onChange);
+let timingNote = null;
+let docNote = null;
+let gainNote = null;
+let ribbonCanvas = null;
+function updateNotes() {
+    if (timingNote) {
+        const per = colPeriodMs();
+        const rec = s.pins.recoveryMs;
+        const tight = per < rec;
+        let msg = `Column period ${per.toFixed(2)} ms, pin recovery ${rec.toFixed(2)} ms. `;
+        if (!tight)
+            msg += 'Pins can fire on every column.';
+        else if (needsSplit())
+            msg += 'Too fast for adjacent dots, so the driver splits each band into two passes.';
+        else
+            msg += s.pins.recoveryMode === 'drop' ? 'Too fast for adjacent dots: expect dropped dots.' : 'Too fast for adjacent dots: expect weak dots.';
+        timingNote.textContent = msg;
+        timingNote.classList.toggle('warn', tight && !needsSplit());
+    }
+    if (docNote) {
+        docNote.textContent = doc?.missingImage ? 'No image loaded yet. Choose a file or drop one on the paper.'
+            : doc?.overflow ? 'Content runs past the bottom of the sheet and is cut off. Use continuous paper to keep going.' : '';
+    }
+    if (gainNote) {
+        const c = dotGain();
+        const g = HEADS[s.printer.model];
+        gainNote.textContent = `Dot grid ${s.printer.hDpi} × ${Math.round(1 / g.pitchIn)} dpi. Each dot covers ${(c * 100).toFixed(0)}% of its cell, so a dot pattern prints darker than its dot count suggests.` +
+            (s.image.dotGain ? ' The driver lightens the picture to compensate.' : ' Compensation is off.');
+    }
+}
+const DOC_PRESETS = [
+    { id: 'landscape', label: 'Landscape', text: IMAGE_CAPTION, pattern: 'none', image: 'landscape' },
+    { id: 'testcard', label: 'Test card', text: 'TEST CARD\nStep wedge, ramp, shaded sphere, zone plate and Siemens star.', pattern: 'none', image: 'testcard' },
+    { id: 'sampler', label: 'Dither sampler', text: 'One picture through every dither the driver knows.', pattern: 'sampler', image: 'landscape' },
+    { id: 'memo', label: 'Memo', text: SAMPLE_TEXT, pattern: 'none', image: 'none' },
+    { id: 'charset', label: 'Character set', text: CHARSET_TEXT, pattern: 'none', image: 'none' },
+    { id: 'alignment', label: 'Alignment test', text: 'BIDIRECTIONAL ALIGNMENT TEST\nVertical rules zig-zag when the two print directions disagree.', pattern: 'alignment', image: 'none' },
+    { id: 'solid', label: 'Solid fill', text: 'SOLID FILL\nRibbon wear, weak pins and feed banding show up in large black areas.', pattern: 'solid', image: 'none' },
+];
+let docPresetSel = null;
+/** Show which preset the document matches, or Custom once the text or picture has changed. */
+function syncDocPreset() {
+    if (!docPresetSel)
+        return;
+    const m = DOC_PRESETS.find(p => p.text === s.doc.text && p.pattern === s.doc.pattern && p.image === s.image.source);
+    const yours = s.image.source === 'upload' && s.doc.pattern === 'none';
+    const value = m ? m.id : yours ? '@yours' : 'custom';
+    const opt = (v) => docPresetSel.querySelector(`option[value="${v}"]`);
+    const show = (v, on) => { const o = opt(v); if (o) {
+        o.hidden = !on;
+        o.disabled = !on;
+    } };
+    show('@yours', !!images.upload);
+    show('@none', s.image.source !== 'none' || s.doc.pattern !== 'none');
+    const c = opt('custom');
+    if (c) {
+        c.hidden = value !== 'custom';
+        c.disabled = true;
+    }
+    docPresetSel.value = value;
+}
+function buildPanel() {
+    panel.clear();
+    const g = HEADS[s.printer.model];
+    const d = panel.section('Document', true);
+    const ta = el('textarea', 'doc');
+    ta.id = 'docText';
+    ta.rows = 9;
+    ta.spellcheck = false;
+    ta.value = s.doc.text;
+    ta.setAttribute('aria-label', 'Text to print');
+    ta.addEventListener('input', () => {
+        s.doc.text = ta.value;
+        onChange('doc', 'text');
+    });
+    // preset dropdown first: built-in pages, plus your own picture from a file or the camera
+    const row = el('div', 'row row-sel');
+    const lab = el('label', 'lbl', 'Content');
+    lab.htmlFor = 'docPreset';
+    const sel = el('select');
+    sel.id = 'docPreset';
+    const pages = el('optgroup');
+    pages.label = 'Pages';
+    for (const p of DOC_PRESETS) {
+        const o = el('option', undefined, p.label);
+        o.value = p.id;
+        pages.append(o);
+    }
+    const own = el('optgroup');
+    own.label = 'Picture (keeps your text)';
+    for (const [v, t] of [['@yours', 'Your image'], ['@file', 'Choose image…'], ['@camera', 'Take photo…'], ['@none', 'No picture']]) {
+        const o = el('option', undefined, t);
+        o.value = v;
+        own.append(o);
+    }
+    const custom = el('option', undefined, 'Custom');
+    custom.value = 'custom';
+    custom.disabled = true;
+    sel.append(pages, own, custom);
+    const fileIn = el('input');
+    fileIn.type = 'file';
+    fileIn.accept = 'image/*';
+    fileIn.id = 'imgFile';
+    fileIn.hidden = true;
+    fileIn.addEventListener('change', () => { if (fileIn.files?.[0])
+        void loadUpload(fileIn.files[0]); fileIn.value = ''; });
+    sel.addEventListener('change', () => {
+        const v = sel.value;
+        syncDocPreset(); // actions don't stick: show what's really loaded until they finish
+        if (v === '@file')
+            return fileIn.click();
+        if (v === '@camera')
+            return void openCamera();
+        if (v === '@yours' || v === '@none') {
+            s.image.source = v === '@yours' ? 'upload' : 'none';
+            s.doc.pattern = 'none';
+            panel.refresh();
+            onChange('doc', 'source');
+            return;
+        }
+        const p = DOC_PRESETS.find(x => x.id === v);
+        if (!p)
+            return;
+        s.doc.text = p.text;
+        s.doc.pattern = p.pattern;
+        s.image.source = p.image;
+        ta.value = p.text;
+        panel.refresh();
+        onChange('doc', 'text');
+    });
+    row.append(lab, sel, fileIn);
+    d.append(row);
+    docPresetSel = sel;
+    syncDocPreset();
+    d.select('Font', s.doc, 'font', FONTS.map(f => [f, f]), 'doc');
+    d.slider('Size', s.doc, 'sizePt', { min: 6, max: 36, step: 0.5, unit: 'pt', digits: 1, kind: 'doc' });
+    ta.style.marginTop = '8px';
+    d.append(ta);
+    docNote = d.note('', 'note warn');
+    const im = panel.section('Dithering', true, 'pictures only');
+    im.select('Method', s.image, 'dither', DITHERS);
+    im.toggle('Serpentine scan (error diffusion)', s.image, 'serpentine');
+    im.slider('Screen frequency', s.image, 'lpi', { min: 4, max: 60, step: 0.5, unit: 'lpi', digits: 1, hint: 'Halftone screen only. Measured on paper, not in dots.' });
+    im.slider('Screen angle', s.image, 'angle', { min: 0, max: 90, step: 1, unit: '°' });
+    im.toggle('Dot gain compensation', s.image, 'dotGain');
+    gainNote = im.note();
+    im.toggle('Treat pixels as sRGB', s.image, 'linearize');
+    im.slider('Brightness', s.image, 'brightness', { min: -0.5, max: 0.5, step: 0.01 });
+    im.slider('Contrast', s.image, 'contrast', { min: 0.3, max: 2.5, step: 0.01 });
+    im.slider('Gamma', s.image, 'gamma', { min: 0.3, max: 3, step: 0.01, hint: 'Above 1 opens up the midtones' });
+    // Printer: what the driver sends (densities, passes, thresholds)
+    const p = panel.section('Printer', true, 'driver: density, passes');
+    p.note(`${PRINTERS[s.printer.base].note} Pick another printer at the top; changing settings here makes it Custom.`, 'note small');
+    p.select('Density', s.printer, 'hDpi', PRINTERS[s.printer.base].dpi.map(v => [v, `${v} dpi`]));
+    p.toggle('Print in both directions', s.printer, 'bidirectional');
+    p.note('How well the two directions line up depends on Flight time and Firmware compensation (Pins) and Backlash (Carriage).', 'note small');
+    p.select('Adjacent dots', s.printer, 'adjacentRule', [['auto', 'Split passes when needed'], ['split', 'Always split passes'], ['none', 'Never split']]);
+    timingNote = p.note();
+    p.slider('Text threshold', s.printer, 'threshold', { min: 0.05, max: 0.95, step: 0.01, hint: 'For text and line art: coverage a cell needs before its pin fires' });
+    // Carriage: how the head moves
+    const c = panel.section('Carriage', false, 'speed, motion, belt');
+    c.slider('Carriage speed', s.carriage, 'speed', { min: 2, max: 25, step: 0.5, unit: 'in/s', digits: 1, hint: 'How fast the head really moves; changes the print. Playback only changes how fast you watch it.' });
+    c.slider('Return speed', s.carriage, 'slewSpeed', { min: 2, max: 40, step: 0.5, unit: 'in/s', digits: 1 });
+    c.slider('Acceleration', s.carriage, 'accel', { min: 50, max: 3000, log: true, step: 10, unit: 'in/s²' });
+    c.slider('Backlash', s.carriage, 'backlashMm', { min: 0, max: 0.4, step: 0.005, unit: 'mm', digits: 3, hint: 'Shifts left-to-right passes against right-to-left ones' });
+    c.slider('Belt wobble', s.carriage, 'wobbleMm', { min: 0, max: 0.4, step: 0.005, unit: 'mm', digits: 3, hint: 'Oscillation after the carriage stops accelerating' });
+    c.slider('Wobble frequency', s.carriage, 'wobbleHz', { min: 5, max: 300, log: true, step: 1, unit: 'Hz' });
+    c.slider('Wobble damping', s.carriage, 'wobbleDamping', { min: 0.01, max: 0.9, step: 0.01 });
+    c.slider('Position jitter', s.carriage, 'jitterMm', { min: 0, max: 0.15, step: 0.002, unit: 'mm', digits: 3, hint: 'Slow random drift of the whole head' });
+    c.slider('Jitter frequency', s.carriage, 'jitterHz', { min: 1, max: 300, log: true, step: 1, unit: 'Hz' });
+    // Pins: the wires themselves
+    const pn = panel.section('Pins', false, 'size, firing, wear');
+    pn.slider('Pin diameter', s.head, 'pinDiameterMm', { min: 0.1, max: 0.6, step: 0.01, unit: 'mm' });
+    if (g.staggered) {
+        pn.slider('Column stagger', s.head, 'staggerMm', { min: 0, max: 3, step: 0.05, unit: 'mm' });
+        pn.slider('Stagger compensation error', s.head, 'fwStaggerErrorMm', { min: -0.3, max: 0.3, step: 0.005, unit: 'mm', digits: 3, hint: 'Jagged verticals when the firmware delays the second column wrongly' });
+    }
+    pn.slider('Flight time', s.pins, 'flightMs', { min: 0.05, max: 1, step: 0.01, unit: 'ms' });
+    pn.slider('Firmware compensation', s.pins, 'fwFlightMs', { min: 0, max: 1, step: 0.01, unit: 'ms', hint: 'Flight time the firmware fires early for. A mismatch misaligns the two directions.' });
+    pn.slider('Dwell (contact) time', s.pins, 'dwellMs', { min: 0.01, max: 0.6, step: 0.01, unit: 'ms' });
+    pn.slider('Recovery time', s.pins, 'recoveryMs', { min: 0.1, max: 2, step: 0.01, unit: 'ms' });
+    pn.select('Firing too soon', s.pins, 'recoveryMode', [['drop', 'Dot is dropped'], ['weak', 'Dot is weak']]);
+    pn.slider('Impact force', s.pins, 'force', { min: 0.2, max: 2, step: 0.01 });
+    pn.slider('Pin wear', s.pins, 'wear', { min: 0, max: 1, step: 0.01, hint: 'Random per pin. Worn pins strike lighter with a flatter tip.' });
+    const pinOpts = [[0, 'None']];
+    for (let i = 1; i <= g.pins; i++)
+        pinOpts.push([i, `Pin ${i}${i > g.pinsUsed ? ' (unused)' : ''}`]);
+    pn.select('Broken pin', s.pins, 'brokenPin', pinOpts);
+    const fine = pn.group('Fine variation');
+    fine.slider('Force variation', s.pins, 'energyJitter', { min: 0, max: 0.4, step: 0.01, hint: 'Strike-to-strike difference in how hard a pin hits' });
+    fine.slider('Timing jitter', s.pins, 'timingJitterUs', { min: 0, max: 60, step: 0.5, unit: 'µs', digits: 1, hint: 'Per-strike firing error; dots wander sideways' });
+    fine.slider('Vertical jitter', s.pins, 'yJitterMm', { min: 0, max: 0.06, step: 0.001, unit: 'mm', digits: 3 });
+    const f = panel.section('Paper feed', false, 'stepper, slip');
+    f.slider('Feed scale error', s.feed, 'scaleErrorPct', { min: -4, max: 4, step: 0.05, unit: '%', hint: 'Over-feeding leaves light gaps between bands, under-feeding dark overlaps' });
+    f.slider('Feed noise', s.feed, 'stepNoiseMm', { min: 0, max: 0.06, step: 0.001, unit: 'mm', digits: 3 });
+    f.slider('Slip chance', s.feed, 'slipChance', { min: 0, max: 0.5, step: 0.01 });
+    f.slider('Slip amount', s.feed, 'slipMm', { min: 0, max: 0.5, step: 0.01, unit: 'mm' });
+    const r = panel.section('Ribbon', false, 'ink, wear, weave');
+    ribbonCanvas = el('canvas', 'ribbon-map');
+    ribbonCanvas.width = 560;
+    ribbonCanvas.height = 72;
+    ribbonCanvas.setAttribute('aria-label', 'Ribbon ink map');
+    r.append(ribbonCanvas);
+    r.note('Ink left on the whole ribbon loop. Pale bands are where pins have struck; the marker is under the head.', 'note small');
+    r.slider('Loop length', s.ribbon, 'lengthIn', { min: 10, max: 800, log: true, step: 1, unit: 'in' });
+    r.slider('Ink level', s.ribbon, 'ink', { min: 0.05, max: 1, step: 0.01 });
+    r.slider('Transfer', s.ribbon, 'transfer', { min: 0.2, max: 2, step: 0.01 });
+    r.slider('Depletion per strike', s.ribbon, 'depletion', { min: 0, max: 0.9, step: 0.01 });
+    r.slider('Re-inking time', s.ribbon, 'reinkSec', { min: 0.5, max: 600, log: true, step: 0.5, unit: 's', digits: 1 });
+    r.slider('Ribbon advance', s.ribbon, 'advance', { min: 0, max: 1, step: 0.01, unit: 'in/in', hint: 'Ribbon travel per inch of carriage travel' });
+    r.slider('Weave pitch', s.ribbon, 'weavePitchMm', { min: 0.04, max: 0.4, step: 0.005, unit: 'mm', digits: 3, kind: 'render' });
+    r.slider('Weave angle', s.ribbon, 'weaveAngle', { min: 0, max: 90, step: 1, unit: '°', kind: 'render' });
+    r.slider('Weave contrast', s.ribbon, 'weaveContrast', { min: 0, max: 1, step: 0.01, kind: 'render' });
+    r.slider('Fabric halo', s.ribbon, 'haloMm', { min: 0, max: 0.1, step: 0.002, unit: 'mm', digits: 3, kind: 'render', hint: 'Fabric squeezed around the pin prints a faint, speckled fringe' });
+    const pi = panel.section('Paper and ink', false, 'format, ink, texture');
+    pi.select('Paper format', s.paper, 'type', [['continuous', 'Continuous form'], ['letter', 'Letter'], ['a4', 'A4']], 'doc');
+    pi.note('Ink and paper texture settings below update instantly, without reprinting.', 'note small');
+    pi.select('Ink colour', s.paper, 'ink', [['black', 'Black'], ['violet', 'Purple-black'], ['blue', 'Blue'], ['red', 'Red']], 'render');
+    pi.slider('Ink density', s.paper, 'inkDensity', { min: 0.3, max: 6, step: 0.05, kind: 'render' });
+    pi.slider('Paper roughness', s.paper, 'roughness', { min: 0, max: 1, step: 0.01, kind: 'render', hint: 'Pits in the paper surface that the ribbon never reaches' });
+    pi.slider('Fibre feathering', s.paper, 'featherMm', { min: 0, max: 0.2, step: 0.002, unit: 'mm', digits: 3, kind: 'render', hint: 'Ink wicking out along fibres that touch a dot' });
+    pi.slider('Soft bleed radius', s.paper, 'bleedMm', { min: 0, max: 0.2, step: 0.002, unit: 'mm', digits: 3, kind: 'render' });
+    pi.slider('Soft bleed amount', s.paper, 'bleed', { min: 0, max: 1, step: 0.01, kind: 'render' });
+    pi.slider('Fibre texture', s.paper, 'fiber', { min: 0, max: 1, step: 0.01, kind: 'render' });
+    pi.slider('Absorbency variation', s.paper, 'absorbency', { min: 0, max: 1, step: 0.01, kind: 'render' });
+    const so = panel.section('Sound', false, 'press the speaker key to listen');
+    so.slider('Volume', s.sound, 'volume', { min: 0, max: 1, step: 0.01, kind: 'render' });
+    so.slider('Pin strikes', s.sound, 'pins', { min: 0, max: 1, step: 0.01, kind: 'render', hint: 'Every simulated impact is a click; the column rate makes the buzz' });
+    so.slider('Carriage motor', s.sound, 'motor', { min: 0, max: 1, step: 0.01, kind: 'render', hint: 'Stepper pitch follows the head’s actual speed, including the ramps' });
+    so.slider('Paper feed', s.sound, 'feed', { min: 0, max: 1, step: 0.01, kind: 'render' });
+    so.note('Sound follows Playback and is muted at Max.', 'note small');
+    const reset = el('button', 'chip reset', 'Reset all settings');
+    reset.type = 'button';
+    reset.addEventListener('click', () => {
+        const fresh = defaultSettings(s.printer.model);
+        applyPreset(fresh, s.printer.base);
+        fresh.doc = s.doc;
+        Object.assign(s, fresh);
+        buildPanel();
+        void reprint(true);
+    });
+    const foot = el('div', 'foot');
+    panel.root.append(foot);
+    foot.append(reset);
+    syncTabs();
+    fillPrinterPick();
+    updateNotes();
+}
+// ---------- printer picker (title bar) ----------
+const printerPick = $('printerPick');
+function fillPrinterPick() {
+    printerPick.replaceChildren();
+    for (const id of Object.keys(PRINTERS)) {
+        const o = el('option', undefined, PRINTERS[id].name);
+        o.value = id;
+        printerPick.append(o);
+    }
+    const custom = el('option', undefined, 'Custom');
+    custom.value = 'custom';
+    custom.hidden = s.printer.preset !== 'custom';
+    custom.disabled = true;
+    printerPick.append(custom);
+    printerPick.value = s.printer.preset;
+}
+/** Settings that came from a printer: name it while they still match, else call it Custom. */
+function syncPresetName() {
+    const before = s.printer.preset;
+    s.printer.preset = matchesPreset(s, s.printer.base) ? s.printer.base : 'custom';
+    if (before !== s.printer.preset || printerPick.value !== s.printer.preset)
+        fillPrinterPick();
+}
+printerPick.addEventListener('change', () => {
+    const id = printerPick.value;
+    if (!(id in PRINTERS))
+        return;
+    applyPreset(s, id);
+    fillPrinterPick();
+    onChange('model', 'preset');
+});
+fillPrinterPick();
+// ---------- phone layout: settings as a bottom sheet with tabs ----------
+const side = $('side');
+const tabsEl = $('tabs');
+const sheetToggle = $('sheetToggle');
+const narrow = window.matchMedia('(max-width: 860px)');
+let activeTab = 'Document';
+let sheetCollapsed = false;
+try {
+    activeTab = localStorage.getItem('dotmatrix.tab') || activeTab;
+    sheetCollapsed = localStorage.getItem('dotmatrix.sheet') === 'closed';
+}
+catch { /* storage unavailable */ }
+function sectionTitle(d) {
+    return d.querySelector('.sec-t')?.textContent ?? '';
+}
+const appEl = document.querySelector('.app');
+const sheetbar = side.querySelector('.sheetbar');
+/** Tell the CSS how tall the tab bar is and how much of the sheet is showing (the playback bar sits above it). */
+function measureSheet() {
+    const phone = narrow.matches;
+    const bar = sheetbar.offsetHeight;
+    side.style.setProperty('--bar-h', `${bar}px`);
+    appEl.style.setProperty('--sheet-vis', phone ? `${sheetCollapsed ? bar : side.offsetHeight}px` : '0px');
+}
+new ResizeObserver(measureSheet).observe(side);
+function setCollapsed(on) {
+    sheetCollapsed = on;
+    const phone = narrow.matches;
+    side.classList.toggle('collapsed', phone && on);
+    measureSheet();
+    sheetToggle.setAttribute('aria-expanded', String(!(phone && on)));
+    sheetToggle.title = phone && on ? 'Show settings' : 'Hide settings';
+    try {
+        localStorage.setItem('dotmatrix.sheet', on ? 'closed' : 'open');
+    }
+    catch { /* storage unavailable */ }
+}
+/** Rebuild the tab bar from the panel's sections and show the active one (phones only). */
+function syncTabs() {
+    const secs = [...panel.root.querySelectorAll('details.sec')];
+    const phone = narrow.matches;
+    if (!secs.some(d => sectionTitle(d) === activeTab))
+        activeTab = sectionTitle(secs[0] ?? document.body) || 'Document';
+    panel.persist = !phone;
+    tabsEl.replaceChildren();
+    for (const d of secs) {
+        const title = sectionTitle(d);
+        const on = title === activeTab;
+        if (phone) {
+            d.setAttribute('open', '');
+            d.classList.toggle('tab-active', on);
+        }
+        else
+            d.classList.remove('tab-active');
+        const t = el('button', 'tab', title);
+        t.type = 'button';
+        t.setAttribute('role', 'tab');
+        t.setAttribute('aria-selected', String(on));
+        t.addEventListener('click', () => {
+            const again = title === activeTab && !sheetCollapsed;
+            activeTab = title;
+            try {
+                localStorage.setItem('dotmatrix.tab', title);
+            }
+            catch { /* storage unavailable */ }
+            if (sheetCollapsed)
+                setCollapsed(false);
+            else if (again)
+                return;
+            panel.root.scrollTop = 0;
+            syncTabs();
+            tabsEl.querySelector('[aria-selected=true]')?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+        });
+        tabsEl.append(t);
+    }
+    setCollapsed(sheetCollapsed);
+}
+sheetToggle.addEventListener('click', () => setCollapsed(!sheetCollapsed));
+narrow.addEventListener('change', () => {
+    // leaving the phone layout restores the desktop sections' own open/closed states
+    if (!narrow.matches) {
+        panel.persist = true;
+        buildPanel();
+    }
+    else
+        syncTabs();
+});
+function drawRibbon() {
+    const cv = ribbonCanvas;
+    if (!cv || !sim || !cv.isConnected || !cv.closest('details')?.open)
+        return;
+    const ctx = cv.getContext('2d');
+    const rb = sim.ribbon;
+    const W = cv.width;
+    const H = cv.height;
+    const img = ctx.createImageData(W, H);
+    const cap = Math.max(0.01, simSettings.ribbon.ink);
+    for (let y = 0; y < H; y++) {
+        const iv = Math.min(rb.nv - 1, Math.floor((y / H) * rb.nv));
+        for (let x = 0; x < W; x++) {
+            const u0 = Math.floor((x / W) * rb.nu);
+            const u1 = Math.max(u0 + 1, Math.floor(((x + 1) / W) * rb.nu));
+            let m = 1;
+            const step = Math.max(1, Math.floor((u1 - u0) / 6));
+            for (let u = u0; u < u1; u += step)
+                m = Math.min(m, rb.peek(u, iv, sim.time) / cap);
+            const k = (y * W + x) * 4;
+            const v = 40 + (1 - m) * 200; // full ribbon = dark
+            img.data[k] = v * 0.92;
+            img.data[k + 1] = v * 0.9;
+            img.data[k + 2] = v;
+            img.data[k + 3] = 255;
+        }
+    }
+    ctx.putImageData(img, 0, 0);
+    const u = ((sim.ribbonU % rb.lengthIn) + rb.lengthIn) % rb.lengthIn;
+    ctx.fillStyle = accent;
+    ctx.fillRect((u / rb.lengthIn) * W - 1, 0, 3, H);
+}
+// ---------- status ----------
+const fmt = new Intl.NumberFormat('en-US');
+function updateStatus() {
+    if (!sim)
+        return;
+    const st = sim.stats;
+    const g = HEADS[simSettings.printer.model];
+    const prog = doc ? Math.min(100, Math.max(0, ((sim.head().y - doc.contentTop + g.pitchIn) / Math.max(0.01, doc.contentBottom - doc.contentTop)) * 100)) : 0;
+    const t = sim.time;
+    $('tpTime').textContent = t < 60 ? `${t.toFixed(t < 10 ? 3 : 1)} s` : `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
+    const pct = sim.done ? 100 : prog;
+    $('tpPct').textContent = `${pct.toFixed(0)}%`;
+    $('tpFill').style.width = `${pct}%`;
+    $('tpPass').textContent = `Pass ${fmt.format(st.passes)}`;
+    $('tpDots').textContent = fmt.format(st.impacts);
+    const dropped = st.dropped + st.broken;
+    $('tpDrop').textContent = fmt.format(dropped);
+    $('tpDropWrap').hidden = dropped === 0; // only worth showing when dots are being lost
+    $('stZoom').textContent = view.scale >= 96 * 10 ? `${(view.scale / 96).toFixed(0)}×` : `${(view.scale / 96).toFixed(2)}×`;
+}
+// ---------- sound ----------
+const sound = new PrinterSound({ ...s.sound });
+sound.setPrinter(PRINTERS[s.printer.base].sound);
+const SOUND_KEY = 'dotmatrix.sound';
+const tpSound = $('tpSound');
+const ICON_SPK_ON = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 7.5h3l4-3.5v12l-4-3.5H3z"/><path d="M13 7.3a4 4 0 0 1 0 5.4M15.3 5a7.2 7.2 0 0 1 0 10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none"/></svg>';
+const ICON_SPK_OFF = tpSound.innerHTML;
+function showSound(on) {
+    tpSound.setAttribute('aria-pressed', String(on));
+    tpSound.innerHTML = on ? ICON_SPK_ON : ICON_SPK_OFF;
+    tpSound.title = on ? 'Sound on: press to mute' : 'Sound off: press to hear the printer';
+}
+async function setSound(on) {
+    if (on)
+        on = await sound.enable();
+    else
+        sound.disable();
+    showSound(on);
+    try {
+        localStorage.setItem(SOUND_KEY, on ? '1' : '0');
+    }
+    catch { /* storage unavailable */ }
+}
+tpSound.addEventListener('click', () => void setSound(!sound.enabled));
+// if sound was on last time, turn it back on at the first interaction (browsers need a gesture)
+let wantSound = false;
+try {
+    wantSound = localStorage.getItem(SOUND_KEY) === '1';
+}
+catch { /* storage unavailable */ }
+if (wantSound) {
+    const wake = (e) => {
+        if (e.target instanceof Element && e.target.closest('#tpSound'))
+            return;
+        window.removeEventListener('pointerdown', wake, true);
+        window.removeEventListener('keydown', wake, true);
+        if (!sound.enabled)
+            void setSound(true);
+    };
+    window.addEventListener('pointerdown', wake, true);
+    window.addEventListener('keydown', wake, true);
+}
+function sliceStart(sm) {
+    const h = sm.head();
+    return { t: sm.time, x: h.x, y: h.y };
+}
+/** Hand the sim time just run (and its impacts) to the sound engine. */
+function pushSound(sm, b, wall) {
+    const log = sm.audioLog;
+    if (!log)
+        return;
+    if (sound.enabled && sm.time > b.t && wall > 0) {
+        const h = sm.head();
+        sound.push({
+            t0: b.t, t1: sm.time, events: log,
+            carriageIn: Math.abs(h.x - b.x), feedIn: Math.max(0, h.y - b.y),
+            wall, speed: (sm.time - b.t) / wall,
+        });
+    }
+    log.length = 0;
+}
+// ---------- main loop ----------
+/** time spent per part of the frame (debug, readable via window.dm.perf) */
+const perf = { sim: 0, draw: 0 };
+let last = performance.now();
+let lastStatus = 0;
+let lastRibbon = 0;
+let lastTheme = 0;
+function frame(now) {
+    const dt = Math.min(0.1, (now - last) / 1000);
+    last = now;
+    if (sim && running && !sim.done) {
+        const before = sliceStart(sim);
+        // at Max (and Finish) spend more of each frame simulating, fewer frames go on overhead
+        const deadline = performance.now() + (maxSpeed || finishing ? 30 : 12);
+        const tSim = performance.now();
+        if (maxSpeed || finishing) {
+            while (!sim.done && performance.now() < deadline)
+                sim.advanceTo(sim.time + 0.05, deadline);
+        }
+        else {
+            sim.advanceTo(sim.time + dt * speed, deadline);
+        }
+        perf.sim += performance.now() - tSim;
+        // the sound plays the slice of sim time just run, at the playback speed (muted at Max)
+        if (maxSpeed || finishing)
+            sim.audioLog && (sim.audioLog.length = 0);
+        else
+            pushSound(sim, before, (sim.time - before.t) / speed);
+        if (sim.done) {
+            running = false;
+            finishing = false;
+            updateTransport();
+        }
+    }
+    if (now - lastTheme > 1000) {
+        lastTheme = now;
+        readTheme();
+    }
+    const tDraw = performance.now();
+    if (renderer)
+        renderer.frame(store, view, renderParams());
+    perf.draw += performance.now() - tDraw;
+    drawOriginal();
+    if (now - lastStatus > 100) {
+        lastStatus = now;
+        updateStatus();
+    }
+    if (now - lastRibbon > 500) {
+        lastRibbon = now;
+        drawRibbon();
+    }
+    requestAnimationFrame(frame);
+}
+// small hook for debugging from the console
+window.dm = {
+    view,
+    settings: s,
+    store,
+    get sim() { return sim; },
+    perf,
+    finish: () => { finishing = true; running = true; },
+    reprint: (rebuild = true) => reprint(rebuild),
+    change: onChange,
+};
+buildPanel();
+readTheme();
+fitWidth(false); // fit straight away; refit once the document (and its paper size) is ready
+void reprint(true).then(() => { if (!zoomed)
+    fitWidth(false); });
+requestAnimationFrame(frame);
+
+return {  };
+})();
+})();
+</script>
+</body>
+</html>
