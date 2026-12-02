@@ -20,6 +20,8 @@ The repository includes `.github/workflows/pages.yml`, which publishes the singl
 2. In the repository, open **Settings → Pages** and set **Source** to **GitHub Actions** (one time).
 3. The site appears at `https://<user>.github.io/<repo>/` after the workflow finishes.
 
+Links to the site show a preview card on X/Twitter, Slack, iMessage, LinkedIn and others. The card image `social.png` (1200 × 630) is itself printed by the simulation: `npx tsx tools/og-image.ts` draws the card, runs it through the real driver and printer, and rasterises the dots (it needs `sharp`). The workflow fills in the site's address in the preview tags.
+
 After changing the source, run `npm run bundle` to rebuild `dist/dotmatrix.html`, then commit and push. Because GitHub Pages is served over HTTPS, the webcam ("Take photo…") works there.
 
 ## Pipeline

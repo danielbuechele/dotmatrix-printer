@@ -71,6 +71,9 @@ fs.writeFileSync(path.join(dist, 'dotmatrix.html'), inlined);
 
 // Artifact flavour: page content only (the host adds doctype/html/head/body).
 const head = inlined.match(/<head>([\s\S]*?)<\/head>/)[1]
+  // social-preview tags only make sense on the published site
+  .replace(/<!-- social previews[^>]*-->\s*/i, '')
+  .replace(/<meta (property="og:|name="twitter:)[^>]*>\s*/gi, '')
   .replace(/<meta charset[^>]*>\s*/i, '')
   .replace(/<meta name="viewport"[^>]*>\s*/i, '');
 const body = inlined.match(/<body>([\s\S]*?)<\/body>/)[1];

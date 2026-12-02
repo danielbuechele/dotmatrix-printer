@@ -21,10 +21,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - id: pages
+        uses: actions/configure-pages@v5
       - name: Assemble site
         run: |
           mkdir -p _site
-          cp dist/dotmatrix.html _site/index.html
+          # social previews need absolute URLs: fill in this site's address
+          sed "s|__SITE_URL__|${{ steps.pages.outputs.base_url }}/|g" dist/dotmatrix.html > _site/index.html
+          cp social.png _site/social.png
           touch _site/.nojekyll
       - uses: actions/upload-pages-artifact@v3
         with:
