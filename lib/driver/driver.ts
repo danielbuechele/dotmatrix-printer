@@ -6,11 +6,24 @@
 // Line art (text, rules) is thresholded. Pictures go through a tone pipeline
 // (contrast, gamma, sRGB → reflectance, dot-gain compensation) and are then
 // dithered with error carried continuously from band to band.
+//
+// With a colour (CMYK) ribbon, pictures are separated per dot cell into cyan,
+// magenta, yellow and black, each plane dithered on its own; text stays on K.
+// Each band is then printed in up to four passes, light inks first
+// (Y, M, C, K), with a `ribbon` command whenever the ribbon has to shift.
 
-import { RasterSource } from '../source/document';
+import type { RasterSource } from '../source';
 import { Ditherer, DitherKind } from './dither';
 
-export const PLANE_K = 3; // planes: 0 C, 1 M, 2 Y, 3 K
+// planes: 0 C, 1 M, 2 Y, 3 K
+export const PLANE_C = 0;
+export const PLANE_M = 1;
+export const PLANE_Y = 2;
+export const PLANE_K = 3;
+/** pass order within a band on a colour ribbon: light to dark, so dark ink doesn't soil the light stripes */
+export const PRINT_ORDER = [PLANE_Y, PLANE_M, PLANE_C, PLANE_K];
+/** classic screen angles per plane (C, M, Y, K), used by the halftone dither */
+const SCREEN_ANGLES = [15, 75, 0, 45];
 
 export type Command =
   | { op: 'mode'; hDpi: number; pins: number; pitchIn: number; feedUnitIn: number }
@@ -42,6 +55,13 @@ export interface DriverOptions {
   split: boolean; // split bands so no pin fires on consecutive columns
   sourceDpi?: number;
   image?: ImageOptions;
+  /** set to print pictures in colour on a CMYK ribbon */
+  color?: ColorOptions;
+}
+
+export interface ColorOptions {
+  /** share of the grey common to C, M and Y that is printed in K instead (0 = CMY only, 1 = full GCR) */
+  blackGen: number;
 }
 
 export function bandHeightIn(o: DriverOptions): number {
@@ -115,6 +135,56 @@ export function sampleCells(src: RasterSource, o: DriverOptions, topIn: number, 
   return { cov: sum, frac: wsum };
 }
 
+/** Area-average a picture layer onto the dot grid keeping R, G and B (sRGB, 0..1), plus picture coverage. */
+export function sampleCellsRGB(src: RasterSource, o: DriverOptions, topIn: number, layer: string): { r: Float32Array; g: Float32Array; b: Float32Array; frac: Float32Array } {
+  const dpi = sourceDpi(o);
+  const nCols = Math.ceil(src.widthIn * o.hDpi);
+  const c0 = Math.max(0, Math.floor((src.contentLeft ?? 0) * o.hDpi));
+  const c1 = Math.min(nCols, Math.ceil((src.contentRight ?? src.widthIn) * o.hDpi));
+  const y0 = topIn - o.pitchIn / 2;
+  const ras = src.render(c0 / o.hDpi, y0, (c1 - c0) / o.hDpi, o.pins * o.pitchIn, dpi, layer, true);
+  const n = o.pins * nCols;
+  const r = new Float32Array(n);
+  const g = new Float32Array(n);
+  const b = new Float32Array(n);
+  const wsum = new Float32Array(n);
+  const cnt = new Float32Array(n);
+  const rowToPin = o.pitchIn * dpi;
+  const colScale = o.hDpi / dpi;
+  const colOf = new Int32Array(ras.w);
+  for (let xx = 0; xx < ras.w; xx++) colOf[xx] = Math.min(c1, c0 + Math.floor((xx + 0.5) * colScale));
+  const px = ras.rgba;
+  for (let yy = 0; yy < ras.h; yy++) {
+    const p = Math.floor(yy / rowToPin);
+    if (p >= o.pins) break;
+    const rowOff = yy * ras.w;
+    const binOff = p * nCols;
+    for (let xx = 0; xx < ras.w; xx++) {
+      const c = colOf[xx];
+      if (c >= c1) break;
+      const i = binOff + c;
+      let R: number, G: number, B: number, a: number;
+      if (px) {
+        const j = (rowOff + xx) * 4;
+        R = px[j] / 255; G = px[j + 1] / 255; B = px[j + 2] / 255; a = px[j + 3] / 255;
+      } else {
+        // grey-only rasters: coverage is ink, so luminance = 1 − coverage
+        R = G = B = 1 - ras.cov![rowOff + xx];
+        a = ras.alpha ? ras.alpha[rowOff + xx] : 1;
+      }
+      r[i] += R * a; g[i] += G * a; b[i] += B * a;
+      wsum[i] += a;
+      cnt[i] += 1;
+    }
+  }
+  for (let i = 0; i < n; i++) {
+    const w = wsum[i];
+    if (w > 0) { r[i] /= w; g[i] /= w; b[i] /= w; }
+    wsum[i] = cnt[i] > 0 ? w / cnt[i] : 0;
+  }
+  return { r, g, b, frac: wsum };
+}
+
 const srgbToLinear = (v: number) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
 
 /** Picture luminance → fraction of cells that should get a dot. */
@@ -129,6 +199,34 @@ export function toneCurve(o: ImageOptions): (lum: number) => number {
     const area = 1 - R; // ink coverage we want on paper
     // overlapping round dots: coverage(f) ≈ (1 − e^(−c·f)) / (1 − e^(−c)); invert it
     return c > 0 ? Math.min(1, -Math.log(1 - area * max) / c) : area;
+  };
+}
+
+/**
+ * Picture colour → ink fraction per plane (C, M, Y, K), after brightness,
+ * contrast and gamma, sRGB → reflectance, black generation and dot-gain
+ * compensation. Inks multiply, so with black k: (1 − c) = (1 − c′)(1 − k).
+ */
+export function separation(o: ImageOptions, c: ColorOptions): (r: number, g: number, b: number, out: Float32Array) => void {
+  const g = 1 / Math.max(0.05, o.gamma);
+  const dg = o.dotGain;
+  const max = dg > 0 ? 1 - Math.exp(-dg) : 1;
+  const adjust = (v: number) => {
+    let L = (v - 0.5) * o.contrast + 0.5 + o.brightness;
+    L = Math.min(1, Math.max(0, L)) ** g;
+    return o.linearize ? srgbToLinear(L) : L;
+  };
+  const gain = (a: number) => (dg > 0 ? Math.min(1, -Math.log(1 - Math.min(1, Math.max(0, a)) * max) / dg) : a);
+  return (r, gr, b, out) => {
+    const cy = 1 - adjust(r);
+    const ma = 1 - adjust(gr);
+    const ye = 1 - adjust(b);
+    const k = c.blackGen * Math.min(cy, ma, ye);
+    const rest = k < 0.999 ? 1 / (1 - k) : 0;
+    out[PLANE_C] = gain((cy - k) * rest);
+    out[PLANE_M] = gain((ma - k) * rest);
+    out[PLANE_Y] = gain((ye - k) * rest);
+    out[PLANE_K] = gain(k);
   };
 }
 
@@ -149,39 +247,71 @@ function splitAdjacent(cols: Uint32Array): Uint32Array[] {
   return [even, odd];
 }
 
-/** Rasterise and dither one band into full-width pin masks. */
+/** Rasterise and dither one band into full-width pin masks, per ink plane. */
 export class BandRasterizer {
   private ditherers = new Map<string, Ditherer>();
   private tone: ((l: number) => number) | null;
+  private sep: ReturnType<typeof separation> | null;
   readonly nCols: number;
 
   constructor(private src: RasterSource, private o: DriverOptions) {
     this.nCols = Math.ceil(src.widthIn * o.hDpi);
     this.tone = o.image ? toneCurve(o.image) : null;
+    this.sep = o.image && o.color ? separation(o.image, o.color) : null;
   }
 
-  private ditherer(layer: string): Ditherer {
-    let d = this.ditherers.get(layer);
+  private ditherer(layer: string, plane = PLANE_K): Ditherer {
+    const key = plane === PLANE_K ? layer : `${layer}#${plane}`;
+    let d = this.ditherers.get(key);
     if (!d) {
       const im = this.o.image!;
       const k = layer.split(':')[1];
       const kind = (k && k !== 'default' ? k : im.dither) as DitherKind;
-      d = new Ditherer({ kind, serpentine: im.serpentine, lpi: im.lpi, angleDeg: im.angleDeg, hDpi: this.o.hDpi, pitchIn: this.o.pitchIn, seed: im.seed }, this.nCols);
-      this.ditherers.set(layer, d);
+      // colour planes get their own screen angle and seed; K keeps the configured ones
+      const angleDeg = this.sep && kind === 'halftone' ? SCREEN_ANGLES[plane] : im.angleDeg;
+      const seed = plane === PLANE_K ? im.seed : im.seed + (plane + 1) * 101;
+      d = new Ditherer({ kind, serpentine: im.serpentine, lpi: im.lpi, angleDeg, hDpi: this.o.hDpi, pitchIn: this.o.pitchIn, seed }, this.nCols);
+      this.ditherers.set(key, d);
     }
     return d;
   }
 
+  /** Pin masks for the black plane only (pictures in grey). */
   band(topIn: number, bandIndex: number): Uint32Array {
+    return this.planes(topIn, bandIndex)[PLANE_K];
+  }
+
+  /** Pin masks per plane: [C, M, Y, K]. Without a colour ribbon only K is used. */
+  planes(topIn: number, bandIndex: number): Uint32Array[] {
     const { src, o } = this;
     const n = this.nCols;
-    const cols = new Uint32Array(n);
+    const out = [0, 1, 2, 3].map(() => new Uint32Array(n));
+    const cols = out[PLANE_K];
     const y0 = topIn - o.pitchIn / 2;
     const y1 = y0 + o.pins * o.pitchIn;
     for (const layer of src.layers ?? ['line']) {
       const isImage = layer.startsWith('image');
       if (src.touches && !src.touches(layer, y0, y1)) {
-        if (isImage) this.ditherers.get(layer)?.reset();
+        if (isImage) for (const p of [PLANE_C, PLANE_M, PLANE_Y, PLANE_K]) this.ditherers.get(p === PLANE_K ? layer : `${layer}#${p}`)?.reset();
+        continue;
+      }
+      if (isImage && this.sep) {
+        const s = sampleCellsRGB(src, o, topIn, layer);
+        const tones = [0, 1, 2, 3].map(() => new Float32Array(o.pins * n));
+        const ink = new Float32Array(4);
+        for (let i = 0; i < tones[0].length; i++) {
+          const f = s.frac[i];
+          if (f <= 0) continue;
+          this.sep(s.r[i], s.g[i], s.b[i], ink);
+          for (let p = 0; p < 4; p++) tones[p][i] = f * ink[p];
+        }
+        for (let p = 0; p < 4; p++) {
+          // offset each plane's rows so ordered dithers don't stack every ink on the same dots
+          const row0 = bandIndex * o.pins + (p === PLANE_K ? 0 : (p + 1) * 3);
+          const bits = this.ditherer(layer, p).band(tones[p], o.pins, row0, topIn);
+          const dst = out[p];
+          for (let c = 0; c < n; c++) dst[c] |= bits[c];
+        }
         continue;
       }
       const s = sampleCells(src, o, topIn, layer);
@@ -199,33 +329,44 @@ export class BandRasterizer {
       const bits = this.ditherer(layer).band(tone, o.pins, bandIndex * o.pins, topIn);
       for (let c = 0; c < n; c++) cols[c] |= bits[c];
     }
-    return cols;
+    return out;
   }
 }
 
 export function* drive(src: RasterSource, o: DriverOptions): Generator<Command> {
   yield { op: 'mode', hDpi: o.hDpi, pins: o.pins, pitchIn: o.pitchIn, feedUnitIn: o.feedUnitIn };
-  yield { op: 'ribbon', plane: PLANE_K };
+  let plane = PLANE_K;
+  yield { op: 'ribbon', plane };
   const bandUnits = Math.round(bandHeightIn(o) / o.feedUnitIn);
   const raster = new BandRasterizer(src, o);
+  const order = o.color ? PRINT_ORDER : [PLANE_K];
   // the head starts at top of form (y = 0); bands sit on whole feed units
   let posUnits = 0;
   let unit = Math.max(0, Math.floor((src.contentTop - o.pitchIn) / o.feedUnitIn));
   const endUnits = Math.ceil(src.contentBottom / o.feedUnitIn);
   let band = 0;
   for (; unit <= endUnits; unit += bandUnits, band++) {
-    const t = trim(raster.band(unit * o.feedUnitIn, band));
-    if (!t) continue;
+    const masks = raster.planes(unit * o.feedUnitIn, band);
+    const trimmed = masks.map(m => trim(m));
+    if (!order.some(p => trimmed[p])) continue;
     if (unit > posUnits) {
       yield { op: 'feed', steps: unit - posUnits };
       posUnits = unit;
     }
-    const passes = o.split ? splitAdjacent(t.cols) : [t.cols];
-    let sub = 0;
-    for (const p of passes) {
-      const tp = trim(p);
-      if (!tp) continue;
-      yield { op: 'band', plane: PLANE_K, startCol: t.start + tp.start, cols: tp.cols, band, sub: sub++ };
+    for (const p of order) {
+      const t = trimmed[p];
+      if (!t) continue;
+      if (p !== plane) {
+        plane = p;
+        yield { op: 'ribbon', plane };
+      }
+      const passes = o.split ? splitAdjacent(t.cols) : [t.cols];
+      let sub = 0;
+      for (const pass of passes) {
+        const tp = trim(pass);
+        if (!tp) continue;
+        yield { op: 'band', plane, startCol: t.start + tp.start, cols: tp.cols, band, sub: sub++ };
+      }
     }
   }
   yield { op: 'end' };

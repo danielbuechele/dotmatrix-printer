@@ -1,28 +1,21 @@
 // App wiring: settings → document → driver → printer sim → renderer, plus
 // the transport (speed slider), view controls and parameter panel.
 
-import { defaultSettings, applyPreset, matchesPreset, PRINTERS, PrinterId, HEADS, Settings, SAMPLE_TEXT, CHARSET_TEXT, IMAGE_CAPTION, MM } from './config';
+import {
+  defaultSettings, applyPreset, matchesPreset, PRINTERS, PrinterId, HEADS, Settings, DITHERS,
+  PrinterSim, ImpactStore, Renderer, View, RenderParams, PAPER_COLOR,
+  colPeriodMs as periodMs, needsSplit as splitNeeded, dotGain as gainOf, renderParams as paramsFor, createJob,
+} from '../lib';
+import { SAMPLE_TEXT, CHARSET_TEXT, IMAGE_CAPTION } from './samples';
 import { builtinImages, ImageSet, Bitmap } from './source/images';
-import { DITHERS } from './driver/dither';
 import { SourceDocument, FONTS } from './source/document';
-import { drive, DriverOptions } from './driver/driver';
-import { PrinterSim } from './printer/printer';
-import { ImpactStore } from './printer/impacts';
-import { Renderer, View, RenderParams } from './render/renderer';
 import { Panel, Kind, el } from './ui/panel';
 import { PrinterSound } from './audio/sound';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
-const INKS: Record<string, [number, number, number]> = {
-  black: [0.1, 0.1, 0.13],
-  violet: [0.24, 0.17, 0.34],
-  blue: [0.13, 0.2, 0.46],
-  red: [0.62, 0.13, 0.11],
-};
-const PAPER_COLOR: [number, number, number] = [0.972, 0.966, 0.943];
-
 const s: Settings = defaultSettings('9pin');
+s.doc.text = IMAGE_CAPTION;
 const store = new ImpactStore();
 let doc: SourceDocument | null = null;
 let sim: PrinterSim | null = null;
@@ -47,34 +40,10 @@ const images: ImageSet = { ...builtinImages(), upload: null };
 
 // ---------- helpers ----------
 
-function colPeriodMs(): number {
-  return 1000 / (s.printer.hDpi * s.carriage.speed);
-}
-
-function needsSplit(): boolean {
-  const r = s.printer.adjacentRule;
-  return r === 'split' || (r === 'auto' && colPeriodMs() < s.pins.recoveryMs);
-}
-
+const colPeriodMs = () => periodMs(s);
+const needsSplit = () => splitNeeded(s);
 /** Nominal printed dot area ÷ dot cell area: how much each dot overflows its cell. */
-function dotGain(): number {
-  const g = HEADS[s.printer.model];
-  const r = ((s.head.pinDiameterMm * MM) / 2) * (0.9 + 0.22 * Math.min(s.pins.force, 1.6));
-  return (Math.PI * r * r) / (g.pitchIn / s.printer.hDpi);
-}
-
-function driverOpts(): DriverOptions {
-  const g = HEADS[s.printer.model];
-  const im = s.image;
-  return {
-    hDpi: s.printer.hDpi, pins: g.pinsUsed, pitchIn: g.pitchIn, feedUnitIn: g.feedUnitIn, threshold: s.printer.threshold, split: needsSplit(),
-    image: {
-      dither: im.dither, serpentine: im.serpentine, lpi: im.lpi, angleDeg: im.angle,
-      brightness: im.brightness, contrast: im.contrast, gamma: im.gamma, linearize: im.linearize,
-      dotGain: im.dotGain ? dotGain() : 0, seed: s.seed,
-    },
-  };
-}
+const dotGain = () => gainOf(s);
 
 let bg: [number, number, number] = [0.45, 0.44, 0.41];
 let accent = '#2fbf4a';
@@ -86,23 +55,7 @@ function readTheme(): void {
 }
 
 function renderParams(): RenderParams {
-  return {
-    inkDensity: s.paper.inkDensity,
-    bleedIn: s.paper.bleedMm * MM,
-    bleed: s.paper.bleed,
-    fiber: s.paper.fiber,
-    absorbency: s.paper.absorbency,
-    weavePitchIn: s.ribbon.weavePitchMm * MM,
-    weaveAngleRad: (s.ribbon.weaveAngle * Math.PI) / 180,
-    weaveContrast: s.ribbon.weaveContrast,
-    roughness: s.paper.roughness,
-    featherIn: s.paper.featherMm * MM,
-    haloIn: s.ribbon.haloMm * MM,
-    ink: INKS[s.paper.ink] ?? INKS.black,
-    paperColor: PAPER_COLOR,
-    bg,
-    paper: doc ? doc.paper : { widthIn: 9.5, sheetIn: 11, tractor: true, stripIn: 0.5, sheets: 1 },
-  };
+  return paramsFor(s, doc ? doc.paper : { widthIn: 9.5, sheetIn: 11, tractor: true, stripIn: 0.5, sheets: 1 }, { bg });
 }
 
 // ---------- job control ----------
@@ -119,7 +72,7 @@ async function reprint(rebuildDoc: boolean): Promise<void> {
   }
   simSettings = structuredClone(s);
   store.clear();
-  sim = new PrinterSim(simSettings, drive(doc!, driverOpts()), store);
+  sim = new PrinterSim(simSettings, createJob(doc!, simSettings), store);
   sim.audioLog = [];
   sound.resync();
   running = true;
@@ -680,6 +633,8 @@ function buildPanel(): void {
   docNote = d.note('', 'note warn');
 
   const im = panel.section('Dithering', true, 'pictures only');
+  im.select('Ribbon', s.ribbon, 'type', [['black', 'Black'], ['cmyk', '4-colour (CMYK)']]);
+  im.slider('Black generation', s.image, 'blackGen', { min: 0, max: 1, step: 0.01, hint: 'Colour ribbon: how much of the grey shared by cyan, magenta and yellow prints in black instead' });
   im.select('Method', s.image, 'dither', DITHERS);
   im.toggle('Serpentine scan (error diffusion)', s.image, 'serpentine');
   im.slider('Screen frequency', s.image, 'lpi', { min: 4, max: 60, step: 0.5, unit: 'lpi', digits: 1, hint: 'Halftone screen only. Measured on paper, not in dots.' });
@@ -747,7 +702,7 @@ function buildPanel(): void {
   ribbonCanvas.height = 72;
   ribbonCanvas.setAttribute('aria-label', 'Ribbon ink map');
   r.append(ribbonCanvas);
-  r.note('Ink left on the whole ribbon loop. Pale bands are where pins have struck; the marker is under the head.', 'note small');
+  r.note('Ink left on the whole ribbon loop (on a colour ribbon, the stripe under the head). Pale bands are where pins have struck; the marker is under the head.', 'note small');
   r.slider('Loop length', s.ribbon, 'lengthIn', { min: 10, max: 800, log: true, step: 1, unit: 'in' });
   r.slider('Ink level', s.ribbon, 'ink', { min: 0.05, max: 1, step: 0.01 });
   r.slider('Transfer', s.ribbon, 'transfer', { min: 0.2, max: 2, step: 0.01 });
@@ -912,7 +867,10 @@ function drawRibbon(): void {
   const cv = ribbonCanvas;
   if (!cv || !sim || !cv.isConnected || !(cv.closest('details') as HTMLDetailsElement | null)?.open) return;
   const ctx = cv.getContext('2d')!;
-  const rb = sim.ribbon;
+  // on a colour ribbon, show the stripe that is under the head
+  const plane = simSettings.ribbon.type === 'cmyk' ? sim.plane : 3;
+  const rb = sim.ribbons[plane];
+  const tint = ([[0.15, 0.7, 0.9], [0.9, 0.2, 0.55], [0.95, 0.82, 0.15]] as const)[plane];
   const W = cv.width;
   const H = cv.height;
   const img = ctx.createImageData(W, H);
@@ -926,10 +884,18 @@ function drawRibbon(): void {
       const step = Math.max(1, Math.floor((u1 - u0) / 6));
       for (let u = u0; u < u1; u += step) m = Math.min(m, rb.peek(u, iv, sim.time) / cap);
       const k = (y * W + x) * 4;
-      const v = 40 + (1 - m) * 200; // full ribbon = dark
-      img.data[k] = v * 0.92;
-      img.data[k + 1] = v * 0.9;
-      img.data[k + 2] = v;
+      if (tint) {
+        // full stripe = its ink colour, worn = pale
+        const w = (1 - m) * 0.8;
+        img.data[k] = 255 * (tint[0] + (0.94 - tint[0]) * w);
+        img.data[k + 1] = 255 * (tint[1] + (0.93 - tint[1]) * w);
+        img.data[k + 2] = 255 * (tint[2] + (0.95 - tint[2]) * w);
+      } else {
+        const v = 40 + (1 - m) * 200; // full ribbon = dark
+        img.data[k] = v * 0.92;
+        img.data[k + 1] = v * 0.9;
+        img.data[k + 2] = v;
+      }
       img.data[k + 3] = 255;
     }
   }

@@ -1,11 +1,5 @@
 // Headless checks for driver + printer (no DOM needed). Run: npx tsx test/sim.test.ts
-import { defaultSettings, HEADS, Settings } from '../src/config';
-import { drive, DriverOptions } from '../src/driver/driver';
-import { PrinterSim } from '../src/printer/printer';
-import { ImpactStore, IMPACT_FLOATS } from '../src/printer/impacts';
-import { RasterSource, Raster } from '../src/source/document';
-import { Ditherer, DITHERS, blueNoise, BLUE_N } from '../src/driver/dither';
-import { toneCurve } from '../src/driver/driver';
+import { defaultSettings, HEADS, Settings, drive, DriverOptions, toneCurve, PrinterSim, ImpactStore, IMPACT_FLOATS, RasterSource, Raster, Ditherer, DITHERS, blueNoise, BLUE_N } from '../lib';
 
 // A fake page: vertical bars every 0.5in plus a solid block, analytic coverage.
 const src: RasterSource = {
@@ -110,6 +104,70 @@ for (const model of ['9pin', '24pin'] as const) {
   const tc = toneCurve({ dither: 'floyd', serpentine: true, lpi: 18, angleDeg: 45, brightness: 0, contrast: 1, gamma: 1, linearize: true, dotGain: 1.5, seed: 1 });
   check('tone curve endpoints', Math.abs(tc(1)) < 1e-6 && Math.abs(tc(0) - 1) < 1e-6, `white=${tc(1)} black=${tc(0)}`);
   check('dot gain lightens midtones', tc(0.5) < 1 - 0.214, `mid=${tc(0.5).toFixed(3)}`);
+}
+
+// ---- CMYK ribbon: colour separation, pass order, planes on impacts
+{
+  // a red patch and a mid-grey patch on an image layer, a text bar on the line layer
+  const colorSrc: RasterSource = {
+    widthIn: 8.5, lengthIn: 11, contentTop: 1, contentBottom: 2, layers: ['line', 'image:default'],
+    render(x0, y0, w, h, dpi, layer = 'line'): Raster {
+      const W = Math.ceil(w * dpi), H = Math.ceil(h * dpi);
+      const rgba = new Uint8ClampedArray(W * H * 4);
+      for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+        const x = x0 + (i + 0.5) / dpi, y = y0 + (j + 0.5) / dpi;
+        const k = (j * W + i) * 4;
+        if (layer === 'line') {
+          const bar = y >= 1.7 && y <= 1.8 && x > 1 && x < 7;
+          rgba.fill(bar ? 0 : 255, k, k + 3); rgba[k + 3] = 255;
+        } else if (y >= 1 && y <= 1.5) {
+          if (x > 1 && x < 3) { rgba[k] = 255; rgba[k + 1] = 0; rgba[k + 2] = 0; rgba[k + 3] = 255; }
+          else if (x > 4 && x < 6) { rgba.fill(110, k, k + 3); rgba[k + 3] = 255; }
+        }
+      }
+      return { w: W, h: H, rgba };
+    },
+  };
+  const s = defaultSettings('24pin');
+  s.ribbon.type = 'cmyk';
+  const o = (blackGen: number): DriverOptions => ({ ...opts(s, false), image: { dither: 'floyd', serpentine: true, lpi: 18, angleDeg: 45, brightness: 0, contrast: 1, gamma: 1, linearize: true, dotGain: 0, seed: 1 }, color: { blackGen } });
+  const cmds = [...drive(colorSrc, o(0.5))];
+  const ribbons = cmds.filter(c => c.op === 'ribbon').map(c => (c as { plane: number }).plane);
+  check('cmyk: ribbon shifts between stripes', new Set(ribbons).size === 4, `shifts=${ribbons.length}`);
+  // within each band, passes go Y → M → C → K
+  let ordered = true;
+  const rank = [2, 1, 0, 3];
+  let lastBand = -1, lastRank = -1;
+  for (const c of cmds) if (c.op === 'band') {
+    if (c.band !== lastBand) { lastBand = c.band; lastRank = -1; }
+    if (rank[c.plane] < lastRank) ordered = false;
+    lastRank = rank[c.plane];
+  }
+  check('cmyk: passes print light inks first', ordered);
+
+  // where each plane's dots land
+  const count = (blackGen: number) => {
+    const store = new ImpactStore();
+    const sim = new PrinterSim(s, drive(colorSrc, o(blackGen)), store);
+    sim.advanceTo(Infinity);
+    const n = { red: [0, 0, 0, 0], grey: [0, 0, 0, 0], text: [0, 0, 0, 0] };
+    for (let i = 0; i < store.count; i++) {
+      const d = store.data.subarray(i * IMPACT_FLOATS, (i + 1) * IMPACT_FLOATS);
+      const [x, y, plane] = [d[0], d[1], d[8]];
+      const zone = y > 1.65 ? n.text : x < 3.2 ? n.red : x > 3.8 ? n.grey : null;
+      if (zone) zone[plane]++;
+    }
+    return { n, store };
+  };
+  const g0 = count(0), g1 = count(1);
+  const red = g0.n.red;
+  check('cmyk: red prints magenta + yellow, little cyan', red[1] > 1000 && red[2] > 1000 && red[0] < red[1] * 0.1, `C=${red[0]} M=${red[1]} Y=${red[2]} K=${red[3]}`);
+  check('cmyk: text stays on the black stripe', g0.n.text[3] > 500 && g0.n.text[0] + g0.n.text[1] + g0.n.text[2] === 0, `K=${g0.n.text[3]}`);
+  const grey0 = g0.n.grey, grey1 = g1.n.grey;
+  check('cmyk: grey is CMY without black generation', grey0[3] === 0 && grey0[0] > 1000, `C=${grey0[0]} K=${grey0[3]}`);
+  check('cmyk: full black generation moves grey to K', grey1[3] > 1000 && grey1[0] + grey1[1] + grey1[2] < grey1[3] * 0.05, `C+M+Y=${grey1[0] + grey1[1] + grey1[2]} K=${grey1[3]}`);
+  const again = count(0.5).store, first = count(0.5).store;
+  check('cmyk: deterministic', again.count === first.count && again.data.subarray(0, again.count * IMPACT_FLOATS).every((v, i) => v === first.data[i]), `n=${first.count}`);
 }
 
 (globalThis as { process?: { exit(c: number): void } }).process?.exit(fail ? 1 : 0);

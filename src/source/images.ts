@@ -2,7 +2,7 @@
 // a dusk landscape with a full tonal range, and a test card with step
 // wedges, a ramp, a shaded sphere and a zone plate (great for moiré).
 
-import { Rng } from '../sim/rng';
+import { Rng } from '../../lib';
 
 export type Bitmap = CanvasImageSource & { width: number; height: number };
 export type ImageKey = 'landscape' | 'testcard' | 'upload';

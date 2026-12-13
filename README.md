@@ -9,7 +9,7 @@ moving ribbon onto paper.
 - `npm install && npm run dev` (Vite), or
 - open `dist/dotmatrix.html` directly (a single-file build, no server needed).
 
-`npm run bundle` rebuilds `dist/` with `tsc` plus the small inliner in `build.mjs`.
+`npm run bundle` typechecks and rebuilds `dist/`: `build.mjs` bundles the app with esbuild and inlines it into the page.
 `npx tsx test/sim.test.ts` runs the headless driver and printer checks.
 
 ## Publish on GitHub Pages
@@ -32,17 +32,21 @@ SourceDocument ──render strips──▶ Driver ──commands──▶ Print
                            bands, pass split)    pins, feed, ribbon)    + composite)
 ```
 
+The simulation is a library in `lib/` (see [Use as a library](#use-as-a-library)); the site in `src/` is built on it.
+
 | File | Role |
 |---|---|
-| `src/config.ts` | All parameters, head geometry (9/24-pin), paper sizes, presets |
-| `src/source/document.ts` | Text, images and test patterns on layers; `render(x, y, w, h, dpi, layer)` paints a strip into a hidden canvas |
+| `lib/config.ts` | All parameters, head geometry (9/24-pin), paper sizes, presets |
+| `lib/source.ts` | `RasterSource`: what the driver prints from |
+| `lib/job.ts` | Settings → driver options and render parameters (`createJob`, `renderParams`, `dotGain`, …) |
+| `lib/driver/driver.ts` | Samples strips on the printer's dot grid; thresholds line art, tone-maps and dithers pictures (in colour: separates them into C, M, Y, K); emits `mode / ribbon / feed / band / end` |
+| `lib/driver/dither.ts` | Threshold, random, Bayer 2/4/8, void-and-cluster blue noise, clustered-dot halftone screen, Floyd–Steinberg, Atkinson, Jarvis–Judice–Ninke, Stucki, Sierra Lite |
+| `lib/printer/printer.ts` | Event timeline on a simulated clock: carriage moves, belt wobble, backlash, flight-time compensation, pin recovery, wear, feed error, ribbon shifts |
+| `lib/printer/ribbon.ts` | 2D ink map of a ribbon loop (one per stripe on a colour ribbon) with depletion and re-inking |
+| `lib/printer/impacts.ts` | Impact records (x, y, radius, ink mass, smear, ribbon uv, plane, flatness) plus culling bounds |
+| `lib/render/renderer.ts`, `shaders.ts` | Instanced analytic dots summed into an RGBA16F target (C, M, Y, K), bleed blur, paper and ink composite |
+| `src/source/document.ts` | The site's document: text, images and test patterns on layers; `render(x, y, w, h, dpi, layer)` paints a strip into a hidden canvas |
 | `src/source/images.ts` | Procedural landscape and test card (step wedge, ramp, sphere, zone plate, Siemens star) |
-| `src/driver/driver.ts` | Samples strips on the printer's dot grid; thresholds line art, tone-maps and dithers pictures; emits `mode / ribbon / feed / band / end` |
-| `src/driver/dither.ts` | Threshold, random, Bayer 2/4/8, void-and-cluster blue noise, clustered-dot halftone screen, Floyd–Steinberg, Atkinson, Jarvis–Judice–Ninke, Stucki, Sierra Lite |
-| `src/printer/printer.ts` | Event timeline on a simulated clock: carriage moves, belt wobble, backlash, flight-time compensation, pin recovery, wear, feed error |
-| `src/printer/ribbon.ts` | 2D ink map of the ribbon loop with depletion and re-inking |
-| `src/printer/impacts.ts` | Impact records (x, y, radius, ink mass, smear, ribbon uv, plane, flatness) plus culling bounds |
-| `src/render/renderer.ts`, `shaders.ts` | Instanced analytic dots summed into an RGBA16F target (C, M, Y, K), bleed blur, paper and ink composite |
 | `src/main.ts`, `src/ui/panel.ts` | Transport, speed slider, view controls, settings panel |
 
 ## Things to know
@@ -104,6 +108,44 @@ Press the speaker key at the top right of the paper to hear the printer. The sou
 - **Speed:** each frame's slice of simulated time is rendered into audio lasting the wall-clock time it represents. Slower playback spreads the clicks out and lowers the buzz, while each click keeps its real timbre. It's muted at Max.
 - **Checking:** `npx tsx test/sound.check.ts` renders offline and checks that the buzz pitch equals the column rate × speed.
 
-## Extension points
+## Colour (CMYK ribbon)
 
-- **CMYK:** have the driver emit a `ribbon` command per plane and bands with `plane` 0–2. The printer already tags impacts with a plane, the accumulation target already has C/M/Y channels, and the composite already mixes them subtractively.
+Set **Ribbon** to *4-colour (CMYK)* in the Dithering section (`settings.ribbon.type = 'cmyk'`). This models the colour ribbons of printers like the Epson LQ-2550: black, cyan, magenta and yellow stripes, with the ribbon shifting up or down to put a colour under the head.
+
+- **Separation, per dot cell:** brightness, contrast and gamma; sRGB to reflectance; CMY coverage; black generation (`image.blackGen`) moves the grey common to all three into K, using `(1 − c) = (1 − c′)(1 − k)` because inks multiply; dot-gain compensation per plane.
+- **Dithering:** each plane has its own ditherer and seed. The halftone screen uses the classic angles (C 15°, M 75°, Y 0°, K 45°).
+- **Text and line art stay black.**
+- **Passes:** each band prints in up to four passes, light inks first (Y, M, C, K) so dark ink doesn't soil the lighter stripes. Each change of colour costs a ribbon shift (0.12 s).
+- **Ribbon wear is per stripe:** every colour has its own ink map. The ribbon view shows the stripe under the head.
+- **Rendering:** the accumulation target already had C, M, Y and K channels, and the composite mixes them subtractively.
+
+## Use as a library
+
+The simulation in `lib/` is the package's entry point, so other projects can install it straight from GitHub:
+
+```sh
+npm install github:danielbuechele/dotmatrix-printer
+```
+
+It ships as TypeScript source, so use a bundler that compiles TypeScript (esbuild, Vite and others do). A minimal print:
+
+```ts
+import { defaultSettings, applyPreset, createJob, renderParams, PrinterSim, ImpactStore, Renderer } from 'dotmatrix-printer';
+
+const s = defaultSettings();
+applyPreset(s, 'lq500');
+s.ribbon.type = 'cmyk'; // optional: colour pictures
+
+const store = new ImpactStore();
+const sim = new PrinterSim(s, createJob(source, s), store); // source: your RasterSource
+const renderer = new Renderer(canvas);
+
+function frame() {
+  sim.advanceTo(sim.time + 1 / 60);
+  renderer.frame(store, { cx: 4.25, cy: 3, scale: 96 }, renderParams(s, paper, { bg: [1, 1, 1] }));
+  if (!sim.done) requestAnimationFrame(frame);
+}
+frame();
+```
+
+`source` is anything that implements `RasterSource` (`lib/source.ts`): its size in inches and a `render()` that paints a strip of the page into pixels on request. Put text on the `line` layer and pictures on `image:<dither>` layers (`image:default` uses `settings.image.dither`).

@@ -69,10 +69,10 @@ export class Renderer {
   private drawn = 0;
   private generation = -1;
   private accum!: Target;
-  private blurA!: Target;
-  private blurB!: Target;
-  private blurC1!: Target;
-  private blurC2!: Target;
+  private blurA?: Target;
+  private blurB?: Target;
+  private blurC1?: Target;
+  private blurC2?: Target;
   private lastView = '';
   private u = new Map<string, WebGLUniformLocation | null>();
   private dirty = true;
@@ -159,10 +159,8 @@ export class Renderer {
     this.freeTarget(this.blurC1);
     this.freeTarget(this.blurC2);
     this.accum = this.makeTarget(true);
-    this.blurA = this.makeTarget();
-    this.blurB = this.makeTarget();
-    this.blurC1 = this.makeTarget();
-    this.blurC2 = this.makeTarget();
+    // blur targets are allocated lazily, only when bleed is on
+    this.blurA = this.blurB = this.blurC1 = this.blurC2 = undefined;
     this.dirty = true;
   }
 
@@ -283,12 +281,16 @@ export class Renderer {
     let blurC = this.accum.tex2!;
     const bleeding = sigma >= 0.35 && p.bleed > 0;
     if (bleeding) {
-      this.blur(this.accum.tex, this.blurA, 1, 0, sigma);
-      this.blur(this.blurA.tex, this.blurB, 0, 1, sigma);
-      this.blur(this.accum.tex2!, this.blurC1, 1, 0, sigma);
-      this.blur(this.blurC1.tex, this.blurC2, 0, 1, sigma);
-      blurD = this.blurB.tex;
-      blurC = this.blurC2.tex;
+      this.blurA ??= this.makeTarget();
+      this.blurB ??= this.makeTarget();
+      this.blurC1 ??= this.makeTarget();
+      this.blurC2 ??= this.makeTarget();
+      this.blur(this.accum.tex, this.blurA!, 1, 0, sigma);
+      this.blur(this.blurA!.tex, this.blurB!, 0, 1, sigma);
+      this.blur(this.accum.tex2!, this.blurC1!, 1, 0, sigma);
+      this.blur(this.blurC1!.tex, this.blurC2!, 0, 1, sigma);
+      blurD = this.blurB!.tex;
+      blurC = this.blurC2!.tex;
     }
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);

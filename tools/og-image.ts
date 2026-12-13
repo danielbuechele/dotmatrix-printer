@@ -5,11 +5,8 @@
 //
 // Run: npx tsx tools/og-image.ts   (needs `sharp`: npm i -D sharp)
 import { createRequire } from 'node:module';
-import { defaultSettings, HEADS, MM, PRINTERS } from '../src/config';
-import { drive, DriverOptions } from '../src/driver/driver';
-import { PrinterSim } from '../src/printer/printer';
-import { ImpactStore, IMPACT_FLOATS } from '../src/printer/impacts';
-import type { RasterSource, Raster } from '../src/source/document';
+import { defaultSettings, HEADS, MM, PRINTERS, drive, DriverOptions, PrinterSim, ImpactStore, IMPACT_FLOATS } from '../lib';
+import type { RasterSource, Raster } from '../lib';
 
 const require = createRequire(import.meta.url);
 let sharp: any;

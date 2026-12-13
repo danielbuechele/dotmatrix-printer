@@ -46,11 +46,15 @@ export interface HeadState {
 const HOME_X = -0.4;
 const FEED_STEP_S = 0.0004;
 const FEED_SETTLE_S = 0.008;
+// 4-colour ribbon: time for the ribbon to shift to another stripe
+const RIBBON_SHIFT_S = 0.12;
 
 export class PrinterSim {
   time = 0;
   done = false;
   readonly ribbon: Ribbon;
+  /** one ink map per ribbon stripe (C, M, Y, K); K is `ribbon`. Only K is used with a black ribbon. */
+  readonly ribbons: Ribbon[];
   readonly geo: HeadGeometry;
   readonly lastImpact: Float64Array;
   readonly stagger: Float32Array;
@@ -77,7 +81,8 @@ export class PrinterSim {
   private pinYErr: Float32Array;
   private rng: Rng;
   private noiseSeed: number;
-  private plane = 3;
+  /** ribbon stripe under the head: 0 C, 1 M, 2 Y, 3 K */
+  plane = 3;
 
   constructor(private s: Settings, private job: Iterator<Command>, private store: ImpactStore) {
     this.geo = HEADS[s.printer.model];
@@ -89,6 +94,7 @@ export class PrinterSim {
     const pinRng = this.rng.fork(1);
     this.noiseSeed = (s.seed * 7919) | 0;
     this.ribbon = new Ribbon(s.ribbon);
+    this.ribbons = [new Ribbon(s.ribbon), new Ribbon(s.ribbon), new Ribbon(s.ribbon), this.ribbon];
     this.lastImpact = new Float64Array(n).fill(-1);
     this.lastFire = new Float64Array(n).fill(-1);
     this.stagger = new Float32Array(n);
@@ -199,6 +205,8 @@ export class PrinterSim {
           this.feedUnit = c.feedUnitIn;
           break;
         case 'ribbon':
+          // the head waits while the ribbon shifts to the other stripe
+          if (c.plane !== this.plane && this.tPlan > 0) this.tPlan += RIBBON_SHIFT_S;
           this.plane = c.plane;
           break;
         case 'feed':
@@ -327,7 +335,7 @@ export class PrinterSim {
     const u = seg.ribbon0 + s.ribbon.advance * Math.abs(ev.x - seg.move.x0) + ev.x;
     const span = (this.geo.pins - 1) * this.pitch;
     const vR = RIBBON_HEIGHT_IN / 2 - span / 2 + ev.pin * this.pitch;
-    const ink = this.ribbon.strike(u, vR, ev.t, ev.energy);
+    const ink = (this.ribbons[seg.plane] ?? this.ribbon).strike(u, vR, ev.t, ev.energy);
     const mass = ev.energy * ink * s.ribbon.transfer;
     // printed dot = pin tip footprint, grown by fabric compression with harder strikes
     const r = ((s.head.pinDiameterMm * MM) / 2) * (0.9 + 0.22 * Math.min(ev.energy, 1.6));

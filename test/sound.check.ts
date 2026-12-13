@@ -1,11 +1,7 @@
 // Offline render of the printer sound through a fake AudioContext: checks level and buzz pitch.
 // Run: npx tsx test/sound.check.ts
-import { defaultSettings, HEADS } from '../src/config';
-import { drive } from '../src/driver/driver';
-import { PrinterSim } from '../src/printer/printer';
-import { ImpactStore } from '../src/printer/impacts';
+import { defaultSettings, HEADS, drive, PrinterSim, ImpactStore, RasterSource, Raster } from '../lib';
 import { PrinterSound, makeKernels } from '../src/audio/sound';
-import { RasterSource, Raster } from '../src/source/document';
 
 // solid band: every pin fires on every column -> a column-rate buzz
 const src: RasterSource = { widthIn: 8.5, lengthIn: 11, contentTop: 1, contentBottom: 1.6,

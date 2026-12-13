@@ -7,6 +7,8 @@ export type AdjacentRule = 'auto' | 'none' | 'split';
 export type RecoveryMode = 'drop' | 'weak';
 export type TestPattern = 'none' | 'alignment' | 'solid' | 'sampler';
 export type ImageSource = 'none' | 'landscape' | 'testcard' | 'upload';
+/** 'cmyk': a 4-colour ribbon (black, cyan, magenta, yellow stripes) that shifts per pass */
+export type RibbonType = 'black' | 'cmyk';
 import type { DitherKind } from './driver/dither';
 
 export interface Settings {
@@ -56,6 +58,7 @@ export interface Settings {
     slipMm: number;
   };
   ribbon: {
+    type: RibbonType;
     lengthIn: number; // loop length
     ink: number; // saturation of a fresh ribbon, 0..1
     transfer: number; // ink mass transferred per unit energy
@@ -103,6 +106,7 @@ export interface Settings {
     lpi: number; // halftone screen frequency
     angle: number; // halftone screen angle, degrees
     dotGain: boolean; // compensate for dots being bigger than their cells
+    blackGen: number; // colour ribbon: share of the common grey printed in K (0 = CMY only, 1 = full GCR)
   };
 }
 
@@ -136,38 +140,6 @@ export function paperGeometry(type: PaperType): PaperGeometry {
   }
 }
 
-export const SAMPLE_TEXT = `MEMORANDUM
-
-To:    Accounts Receivable
-From:  Data Processing, Room 214
-Date:  14 March 1987
-Re:    Month-end statements
-
-The statement run is scheduled for Friday night. Please have all invoices posted to the ledger by 4:00 PM so the batch can start on time. The printer will need a fresh ribbon and two boxes of 9.5 x 11 continuous forms.
-
-Customers with balances over 90 days will receive the yellow reminder insert. A full aging report will be on your desk Monday morning.
-
-  ACCOUNT   NAME                 BALANCE   DAYS
-  10-4471   Harlan Supply Co.   1,204.50     34
-  10-4502   Midwest Fastener    3,880.00     62
-  10-4519   Oakridge Mills        415.75     95
-  10-4533   Prairie Electric    2,067.10     12
-
-Thank you for your help.`;
-
-export const IMAGE_CAPTION = `PLATE 4. Evening on the lake.
-
-Printed in graphics mode: the driver samples the picture on the head's own dot grid, corrects for dot gain and dithers it before sending pin columns to the printer.`;
-
-export const CHARSET_TEXT = (() => {
-  let s = '';
-  for (let c = 32; c < 127; c++) {
-    s += String.fromCharCode(c);
-    if ((c - 31) % 32 === 0) s += '\n';
-  }
-  return `CHARACTER SET\n\n${s}\n\nThe quick brown fox jumps over the lazy dog.\nTHE QUICK BROWN FOX JUMPS OVER THE LAZY DOG.\n0123456789 +-*/=<> ()[]{} @#$%&`;
-})();
-
 export function defaultSettings(model: Model = '9pin'): Settings {
   const s: Settings = {
     seed: 1987,
@@ -184,15 +156,15 @@ export function defaultSettings(model: Model = '9pin'): Settings {
     },
     feed: { scaleErrorPct: 0.3, stepNoiseMm: 0.004, slipChance: 0, slipMm: 0.1 },
     ribbon: {
-      lengthIn: 360, ink: 0.9, transfer: 1, depletion: 0.05, reinkSec: 10, advance: 0.25,
+      type: 'black', lengthIn: 360, ink: 0.9, transfer: 1, depletion: 0.05, reinkSec: 10, advance: 0.25,
       weavePitchMm: 0.12, weaveAngle: 12, weaveContrast: 0.35, haloMm: 0.008,
     },
     paper: { type: 'continuous', inkDensity: 4, bleedMm: 0.04, bleed: 0, fiber: 0.4, absorbency: 0.35, roughness: 0.5, featherMm: 0.012, ink: 'black' },
-    doc: { text: IMAGE_CAPTION, font: 'Courier Prime', sizePt: 12, lineHeight: 1.2, marginIn: 0.75, pattern: 'none' },
+    doc: { text: '', font: 'Courier Prime', sizePt: 12, lineHeight: 1.2, marginIn: 0.75, pattern: 'none' },
     sound: { volume: 0.7, pins: 1, motor: 0.6, feed: 0.6 },
     image: {
       source: 'landscape', brightness: 0, contrast: 1, gamma: 1, linearize: true,
-      dither: 'floyd', serpentine: true, lpi: 18, angle: 45, dotGain: true,
+      dither: 'floyd', serpentine: true, lpi: 18, angle: 45, dotGain: true, blackGen: 0.5,
     },
   };
   applyModel(s, model);
