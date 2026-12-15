@@ -11,6 +11,8 @@
 // magenta, yellow and black, each plane dithered on its own; text stays on K.
 // Each band is then printed in up to four passes, light inks first
 // (Y, M, C, K), with a `ribbon` command whenever the ribbon has to shift.
+// Or, with passes: 'page', the whole page is printed in yellow, then the
+// paper is fed back to the top for magenta, and so on.
 
 import type { RasterSource } from '../source';
 import { Ditherer, DitherKind } from './dither';
@@ -62,6 +64,8 @@ export interface DriverOptions {
 export interface ColorOptions {
   /** share of the grey common to C, M and Y that is printed in K instead (0 = CMY only, 1 = full GCR) */
   blackGen: number;
+  /** 'band' (default): all colours line by line. 'page': the whole page per colour, rewinding the paper in between */
+  passes?: 'band' | 'page';
 }
 
 export function bandHeightIn(o: DriverOptions): number {
@@ -342,32 +346,49 @@ export function* drive(src: RasterSource, o: DriverOptions): Generator<Command> 
   const order = o.color ? PRINT_ORDER : [PLANE_K];
   // the head starts at top of form (y = 0); bands sit on whole feed units
   let posUnits = 0;
-  let unit = Math.max(0, Math.floor((src.contentTop - o.pitchIn) / o.feedUnitIn));
-  const endUnits = Math.ceil(src.contentBottom / o.feedUnitIn);
-  let band = 0;
-  for (; unit <= endUnits; unit += bandUnits, band++) {
-    const masks = raster.planes(unit * o.feedUnitIn, band);
-    const trimmed = masks.map(m => trim(m));
-    if (!order.some(p => trimmed[p])) continue;
-    if (unit > posUnits) {
-      yield { op: 'feed', steps: unit - posUnits };
-      posUnits = unit;
+
+  interface Band { unit: number; band: number; trimmed: ({ start: number; cols: Uint32Array } | null)[] }
+  /** every band with something to print, top to bottom (rasterised as it's reached) */
+  function* bands(): Generator<Band> {
+    let unit = Math.max(0, Math.floor((src.contentTop - o.pitchIn) / o.feedUnitIn));
+    const endUnits = Math.ceil(src.contentBottom / o.feedUnitIn);
+    for (let band = 0; unit <= endUnits; unit += bandUnits, band++) {
+      const trimmed = raster.planes(unit * o.feedUnitIn, band).map(m => trim(m));
+      if (order.some(p => trimmed[p])) yield { unit, band, trimmed };
     }
-    for (const p of order) {
-      const t = trimmed[p];
-      if (!t) continue;
-      if (p !== plane) {
-        plane = p;
-        yield { op: 'ribbon', plane };
-      }
-      const passes = o.split ? splitAdjacent(t.cols) : [t.cols];
-      let sub = 0;
-      for (const pass of passes) {
-        const tp = trim(pass);
-        if (!tp) continue;
-        yield { op: 'band', plane, startCol: t.start + tp.start, cols: tp.cols, band, sub: sub++ };
+  }
+  /** one plane of one band: feed to it (backwards too), shift the ribbon if needed, print */
+  function* print(b: Band, p: number): Generator<Command> {
+    const t = b.trimmed[p];
+    if (!t) return;
+    if (b.unit !== posUnits) {
+      yield { op: 'feed', steps: b.unit - posUnits };
+      posUnits = b.unit;
+    }
+    if (p !== plane) {
+      plane = p;
+      yield { op: 'ribbon', plane };
+    }
+    const passes = o.split ? splitAdjacent(t.cols) : [t.cols];
+    let sub = 0;
+    for (const pass of passes) {
+      const tp = trim(pass);
+      if (!tp) continue;
+      yield { op: 'band', plane, startCol: t.start + tp.start, cols: tp.cols, band: b.band, sub: sub++ };
+    }
+  }
+
+  if (o.color?.passes === 'page') {
+    // one colour at a time over the whole page, light to dark, rewinding the paper in between
+    const seen: Band[] = [];
+    for (let i = 0; i < order.length; i++) {
+      for (const b of i === 0 ? bands() : seen) {
+        if (i === 0) seen.push(b);
+        yield* print(b, order[i]);
       }
     }
+  } else {
+    for (const b of bands()) for (const p of order) yield* print(b, p);
   }
   yield { op: 'end' };
 }

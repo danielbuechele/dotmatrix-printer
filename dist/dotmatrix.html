@@ -357,6 +357,7 @@ textarea.doc{width:100%;font:13px/1.4 "IBM Plex Mono",ui-monospace,monospace;col
       feed: { scaleErrorPct: 0.3, stepNoiseMm: 4e-3, slipChance: 0, slipMm: 0.1 },
       ribbon: {
         type: "black",
+        colorPasses: "band",
         lengthIn: 360,
         ink: 0.9,
         transfer: 1,
@@ -1047,32 +1048,43 @@ textarea.doc{width:100%;font:13px/1.4 "IBM Plex Mono",ui-monospace,monospace;col
     const raster = new BandRasterizer(src, o);
     const order = o.color ? PRINT_ORDER : [PLANE_K];
     let posUnits = 0;
-    let unit = Math.max(0, Math.floor((src.contentTop - o.pitchIn) / o.feedUnitIn));
-    const endUnits = Math.ceil(src.contentBottom / o.feedUnitIn);
-    let band = 0;
-    for (; unit <= endUnits; unit += bandUnits, band++) {
-      const masks = raster.planes(unit * o.feedUnitIn, band);
-      const trimmed = masks.map((m) => trim(m));
-      if (!order.some((p) => trimmed[p])) continue;
-      if (unit > posUnits) {
-        yield { op: "feed", steps: unit - posUnits };
-        posUnits = unit;
+    function* bands() {
+      let unit = Math.max(0, Math.floor((src.contentTop - o.pitchIn) / o.feedUnitIn));
+      const endUnits = Math.ceil(src.contentBottom / o.feedUnitIn);
+      for (let band = 0; unit <= endUnits; unit += bandUnits, band++) {
+        const trimmed = raster.planes(unit * o.feedUnitIn, band).map((m) => trim(m));
+        if (order.some((p) => trimmed[p])) yield { unit, band, trimmed };
       }
-      for (const p of order) {
-        const t = trimmed[p];
-        if (!t) continue;
-        if (p !== plane) {
-          plane = p;
-          yield { op: "ribbon", plane };
-        }
-        const passes = o.split ? splitAdjacent(t.cols) : [t.cols];
-        let sub = 0;
-        for (const pass of passes) {
-          const tp = trim(pass);
-          if (!tp) continue;
-          yield { op: "band", plane, startCol: t.start + tp.start, cols: tp.cols, band, sub: sub++ };
+    }
+    function* print(b, p) {
+      const t = b.trimmed[p];
+      if (!t) return;
+      if (b.unit !== posUnits) {
+        yield { op: "feed", steps: b.unit - posUnits };
+        posUnits = b.unit;
+      }
+      if (p !== plane) {
+        plane = p;
+        yield { op: "ribbon", plane };
+      }
+      const passes = o.split ? splitAdjacent(t.cols) : [t.cols];
+      let sub = 0;
+      for (const pass of passes) {
+        const tp = trim(pass);
+        if (!tp) continue;
+        yield { op: "band", plane, startCol: t.start + tp.start, cols: tp.cols, band: b.band, sub: sub++ };
+      }
+    }
+    if (o.color?.passes === "page") {
+      const seen = [];
+      for (let i = 0; i < order.length; i++) {
+        for (const b of i === 0 ? bands() : seen) {
+          if (i === 0) seen.push(b);
+          yield* print(b, order[i]);
         }
       }
+    } else {
+      for (const b of bands()) for (const p of order) yield* print(b, p);
     }
     yield { op: "end" };
   }
@@ -1119,7 +1131,7 @@ textarea.doc{width:100%;font:13px/1.4 "IBM Plex Mono",ui-monospace,monospace;col
         dotGain: im.dotGain ? dotGain(s2) : 0,
         seed: s2.seed
       },
-      color: s2.ribbon.type === "cmyk" ? { blackGen: im.blackGen } : void 0
+      color: s2.ribbon.type === "cmyk" ? { blackGen: im.blackGen, passes: s2.ribbon.colorPasses } : void 0
     };
   }
   function createJob(src, s2) {
@@ -1425,15 +1437,16 @@ textarea.doc{width:100%;font:13px/1.4 "IBM Plex Mono",ui-monospace,monospace;col
       const s2 = this.s;
       let feedDur = 0;
       const y0 = this.paperY;
-      if (this.pendingFeed > 0) {
+      if (this.pendingFeed !== 0) {
         const steps = this.pendingFeed;
+        const n = Math.abs(steps);
         this.pendingFeed = 0;
         let d = steps * this.feedUnit * (1 + s2.feed.scaleErrorPct / 100);
-        d += s2.feed.stepNoiseMm * MM * Math.sqrt(steps) * this.rng.normal();
-        if (this.rng.next() < s2.feed.slipChance) d -= s2.feed.slipMm * MM;
+        d += s2.feed.stepNoiseMm * MM * Math.sqrt(n) * this.rng.normal();
+        if (this.rng.next() < s2.feed.slipChance) d -= Math.sign(steps) * s2.feed.slipMm * MM;
         this.paperY += d;
         this.stats.feeds++;
-        feedDur = steps * FEED_STEP_S + FEED_SETTLE_S;
+        feedDur = n * FEED_STEP_S + FEED_SETTLE_S;
       }
       const move = new Move(this.tPlan, this.headX, toX, s2.carriage.slewSpeed, s2.carriage.accel * 1.5);
       const dur = Math.max(move.duration, feedDur);
@@ -3744,6 +3757,7 @@ THE QUICK BROWN FOX JUMPS OVER THE LAZY DOG.
     docNote = d.note("", "note warn");
     const im = panel.section("Dithering", true, "pictures only");
     im.select("Ribbon", s.ribbon, "type", [["black", "Black"], ["cmyk", "4-colour (CMYK)"]]);
+    im.select("Colour passes", s.ribbon, "colorPasses", [["band", "Line by line"], ["page", "Whole page per colour"]]);
     im.slider("Black generation", s.image, "blackGen", { min: 0, max: 1, step: 0.01, hint: "Colour ribbon: how much of the grey shared by cyan, magenta and yellow prints in black instead" });
     im.select("Method", s.image, "dither", DITHERS);
     im.toggle("Serpentine scan (error diffusion)", s.image, "serpentine");
@@ -4060,7 +4074,7 @@ THE QUICK BROWN FOX JUMPS OVER THE LAZY DOG.
         t1: sm.time,
         events: log,
         carriageIn: Math.abs(h.x - b.x),
-        feedIn: Math.max(0, h.y - b.y),
+        feedIn: Math.abs(h.y - b.y),
         wall,
         speed: (sm.time - b.t) / wall
       });

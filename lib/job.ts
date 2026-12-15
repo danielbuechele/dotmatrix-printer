@@ -45,7 +45,7 @@ export function driverOptions(s: Settings): DriverOptions {
       brightness: im.brightness, contrast: im.contrast, gamma: im.gamma, linearize: im.linearize,
       dotGain: im.dotGain ? dotGain(s) : 0, seed: s.seed,
     },
-    color: s.ribbon.type === 'cmyk' ? { blackGen: im.blackGen } : undefined,
+    color: s.ribbon.type === 'cmyk' ? { blackGen: im.blackGen, passes: s.ribbon.colorPasses } : undefined,
   };
 }
 

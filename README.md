@@ -116,6 +116,7 @@ Set **Ribbon** to *4-colour (CMYK)* in the Dithering section (`settings.ribbon.t
 - **Dithering:** each plane has its own ditherer and seed. The halftone screen uses the classic angles (C 15°, M 75°, Y 0°, K 45°).
 - **Text and line art stay black.**
 - **Passes:** each band prints in up to four passes, light inks first (Y, M, C, K) so dark ink doesn't soil the lighter stripes. Each change of colour costs a ribbon shift (0.12 s).
+- **Whole page per colour** (`ribbon.colorPasses = 'page'`): the printer prints the whole yellow layer, feeds the paper back to the top, prints magenta, and so on. Feed errors on the rewinds show up as slight misregistration between colours.
 - **Ribbon wear is per stripe:** every colour has its own ink map. The ribbon view shows the stripe under the head.
 - **Rendering:** the accumulation target already had C, M, Y and K channels, and the composite mixes them subtractively.
 

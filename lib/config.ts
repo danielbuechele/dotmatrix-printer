@@ -9,6 +9,8 @@ export type TestPattern = 'none' | 'alignment' | 'solid' | 'sampler';
 export type ImageSource = 'none' | 'landscape' | 'testcard' | 'upload';
 /** 'cmyk': a 4-colour ribbon (black, cyan, magenta, yellow stripes) that shifts per pass */
 export type RibbonType = 'black' | 'cmyk';
+/** colour ribbon: 'band' prints all colours line by line; 'page' prints the whole page per colour, rewinding the paper in between */
+export type ColorPasses = 'band' | 'page';
 import type { DitherKind } from './driver/dither';
 
 export interface Settings {
@@ -59,6 +61,7 @@ export interface Settings {
   };
   ribbon: {
     type: RibbonType;
+    colorPasses: ColorPasses;
     lengthIn: number; // loop length
     ink: number; // saturation of a fresh ribbon, 0..1
     transfer: number; // ink mass transferred per unit energy
@@ -156,7 +159,7 @@ export function defaultSettings(model: Model = '9pin'): Settings {
     },
     feed: { scaleErrorPct: 0.3, stepNoiseMm: 0.004, slipChance: 0, slipMm: 0.1 },
     ribbon: {
-      type: 'black', lengthIn: 360, ink: 0.9, transfer: 1, depletion: 0.05, reinkSec: 10, advance: 0.25,
+      type: 'black', colorPasses: 'band', lengthIn: 360, ink: 0.9, transfer: 1, depletion: 0.05, reinkSec: 10, advance: 0.25,
       weavePitchMm: 0.12, weaveAngle: 12, weaveContrast: 0.35, haloMm: 0.008,
     },
     paper: { type: 'continuous', inkDensity: 4, bleedMm: 0.04, bleed: 0, fiber: 0.4, absorbency: 0.35, roughness: 0.5, featherMm: 0.012, ink: 'black' },

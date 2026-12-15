@@ -225,15 +225,17 @@ export class PrinterSim {
     const s = this.s;
     let feedDur = 0;
     const y0 = this.paperY;
-    if (this.pendingFeed > 0) {
+    if (this.pendingFeed !== 0) {
+      // negative steps feed the paper back (multi-pass colour printing rewinds to the top)
       const steps = this.pendingFeed;
+      const n = Math.abs(steps);
       this.pendingFeed = 0;
       let d = steps * this.feedUnit * (1 + s.feed.scaleErrorPct / 100);
-      d += s.feed.stepNoiseMm * MM * Math.sqrt(steps) * this.rng.normal();
-      if (this.rng.next() < s.feed.slipChance) d -= s.feed.slipMm * MM;
+      d += s.feed.stepNoiseMm * MM * Math.sqrt(n) * this.rng.normal();
+      if (this.rng.next() < s.feed.slipChance) d -= Math.sign(steps) * s.feed.slipMm * MM;
       this.paperY += d;
       this.stats.feeds++;
-      feedDur = steps * FEED_STEP_S + FEED_SETTLE_S;
+      feedDur = n * FEED_STEP_S + FEED_SETTLE_S;
     }
     const move = new Move(this.tPlan, this.headX, toX, s.carriage.slewSpeed, s.carriage.accel * 1.5);
     const dur = Math.max(move.duration, feedDur);

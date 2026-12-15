@@ -634,6 +634,7 @@ function buildPanel(): void {
 
   const im = panel.section('Dithering', true, 'pictures only');
   im.select('Ribbon', s.ribbon, 'type', [['black', 'Black'], ['cmyk', '4-colour (CMYK)']]);
+  im.select('Colour passes', s.ribbon, 'colorPasses', [['band', 'Line by line'], ['page', 'Whole page per colour']]);
   im.slider('Black generation', s.image, 'blackGen', { min: 0, max: 1, step: 0.01, hint: 'Colour ribbon: how much of the grey shared by cyan, magenta and yellow prints in black instead' });
   im.select('Method', s.image, 'dither', DITHERS);
   im.toggle('Serpentine scan (error diffusion)', s.image, 'serpentine');
@@ -977,7 +978,7 @@ function pushSound(sm: PrinterSim, b: SliceStart, wall: number): void {
     const h = sm.head();
     sound.push({
       t0: b.t, t1: sm.time, events: log,
-      carriageIn: Math.abs(h.x - b.x), feedIn: Math.max(0, h.y - b.y),
+      carriageIn: Math.abs(h.x - b.x), feedIn: Math.abs(h.y - b.y) /* rewinds buzz too */,
       wall, speed: (sm.time - b.t) / wall,
     });
   }

@@ -166,6 +166,25 @@ for (const model of ['9pin', '24pin'] as const) {
   const grey0 = g0.n.grey, grey1 = g1.n.grey;
   check('cmyk: grey is CMY without black generation', grey0[3] === 0 && grey0[0] > 1000, `C=${grey0[0]} K=${grey0[3]}`);
   check('cmyk: full black generation moves grey to K', grey1[3] > 1000 && grey1[0] + grey1[1] + grey1[2] < grey1[3] * 0.05, `C+M+Y=${grey1[0] + grey1[1] + grey1[2]} K=${grey1[3]}`);
+  // whole page per colour: Y, M, C, K one after another, rewinding the paper in between
+  const pageCmds = [...drive(colorSrc, { ...o(0.5), color: { blackGen: 0.5, passes: 'page' } })];
+  const pageRibbons = pageCmds.filter(c => c.op === 'ribbon').map(c => (c as { plane: number }).plane);
+  check('cmyk page: one ribbon shift per colour', pageRibbons.join() === '3,2,1,0,3', pageRibbons.join());
+  const backFeeds = pageCmds.filter(c => c.op === 'feed' && c.steps < 0).length;
+  check('cmyk page: paper rewinds between colours', backFeeds === 3, `reverse feeds=${backFeeds}`);
+  const planeSeq = pageCmds.filter(c => c.op === 'band').map(c => (c as { plane: number }).plane);
+  const layered = planeSeq.every((p, i) => i === 0 || rank[p] >= rank[planeSeq[i - 1]]);
+  check('cmyk page: each layer finishes before the next', layered);
+  const perPlane = (cmdsIn: typeof pageCmds) => {
+    const store = new ImpactStore();
+    const sim = new PrinterSim(s, cmdsIn[Symbol.iterator](), store);
+    sim.advanceTo(Infinity);
+    const n = [0, 0, 0, 0];
+    for (let i = 0; i < store.count; i++) n[store.data[i * IMPACT_FLOATS + 8]]++;
+    return n;
+  };
+  const nb = perPlane(cmds), np = perPlane(pageCmds);
+  check('cmyk page: same dots per colour as line by line', nb.every((v, i) => Math.abs(v - np[i]) <= v * 0.01), `band=${nb.join('/')} page=${np.join('/')}`);
   const again = count(0.5).store, first = count(0.5).store;
   check('cmyk: deterministic', again.count === first.count && again.data.subarray(0, again.count * IMPACT_FLOATS).every((v, i) => v === first.data[i]), `n=${first.count}`);
 }
